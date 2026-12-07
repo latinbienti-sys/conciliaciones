@@ -26,7 +26,8 @@
   button.b.sec { background:#fff; color:var(--azul2); }
   button.b.peligro { background:#fff; color:var(--rojo); border-color:var(--rojo); }
   button.b:disabled { opacity:.5; cursor:default; }
-  button.mini { font:inherit; font-size:12px; padding:3px 8px; border-radius:5px; border:1px solid #c9d2dc; background:#fff; cursor:pointer; }
+  button.mini, a.mini { text-decoration:none; color:var(--texto); }
+  button.mini, a.mini { font:inherit; font-size:12px; padding:3px 8px; border-radius:5px; border:1px solid #c9d2dc; background:#fff; cursor:pointer; }
   .oculto { display:none !important; }
   .aviso { padding:10px 12px; border-radius:8px; margin:10px 0; }
   .aviso.ok { background:var(--verdeF); color:var(--verde); }
@@ -66,50 +67,23 @@
 </head>
 <body>
 
-<!-- Acceso -->
-<section id="vAcceso" class="oculto">
-  <div class="tarjeta acceso">
-    <h2>Conciliación bancaria</h2>
-    <form id="fLogin">
-      <label>Correo <input name="email" type="email" required autocomplete="username"></label>
-      <label>Clave <input name="clave" type="password" required autocomplete="current-password"></label>
-      <button class="b" style="width:100%">Entrar</button>
-    </form>
-    <form id="fPrimer" class="oculto">
-      <p class="sub">No hay usuarios todavía. Crea el primer administrador con la clave inicial del sistema.</p>
-      <label>Clave inicial del sistema <input name="clave_inicial" type="password" required></label>
-      <label>Nombre <input name="nombre" required></label>
-      <label>Correo <input name="email" type="email" required></label>
-      <label>Tu clave (8+ caracteres) <input name="clave" type="password" minlength="8" required autocomplete="new-password"></label>
-      <button class="b" style="width:100%">Crear administrador</button>
-    </form>
-    <form id="fClave" class="oculto">
-      <p class="sub">Cambia la clave que te asignaron antes de seguir.</p>
-      <label>Clave actual <input name="actual" type="password" required></label>
-      <label>Clave nueva (8+ caracteres) <input name="nueva" type="password" minlength="8" required autocomplete="new-password"></label>
-      <button class="b" style="width:100%">Guardar clave</button>
-    </form>
-    <div id="msgAcceso"></div>
-  </div>
-</section>
 
 <!-- Aplicacion -->
-<section id="vApp" class="oculto">
+<section id="vApp">
   <header>
     <h1>Conciliación bancaria</h1>
     <select id="selEmpresa" aria-label="Empresa"></select>
     <span class="esp"></span>
     <span class="quien" id="quien"></span>
-    <button class="mini" id="btnClave">Cambiar clave</button>
-    <button class="mini" id="btnSalir">Salir</button>
+    <a class="mini" id="btnPortal" href="#">Portal</a>
+    <a class="mini" href="/salir">Salir</a>
   </header>
   <nav id="tabs">
     <button data-tab="conc" class="activo">Conciliación</button>
     <button data-tab="cargar" data-rol="operador">Cargar datos</button>
     <button data-tab="manual" data-rol="operador">Registro manual</button>
     <button data-tab="lotes">Cargas</button>
-    <button data-tab="usuarios" data-rol="admin">Usuarios</button>
-    <button data-tab="empresas" data-rol="admin">Empresas</button>
+        <button data-tab="empresas" data-rol="admin">Empresas</button>
   </nav>
   <main>
     <div id="msg"></div>
@@ -184,23 +158,6 @@
       <div class="tarjeta"><h3>Cargas realizadas</h3><div id="tLotes"></div></div>
     </div>
 
-    <!-- Usuarios -->
-    <div data-panel="usuarios" class="oculto">
-      <div class="tarjeta">
-        <h3>Usuario</h3>
-        <form id="fUsuario" class="fila">
-          <label>Correo <input name="email" type="email" required></label>
-          <label>Nombre <input name="nombre" required></label>
-          <label>Rol <select name="rol"><option value="operador">Operador (carga y concilia)</option><option value="consulta">Consulta (solo ve)</option><option value="admin">Administrador</option></select></label>
-          <label>Clave temporal <input name="clave" type="text" minlength="8" placeholder="solo al crear o reiniciar"></label>
-          <label>Activo <select name="activo"><option value="1">Sí</option><option value="0">No</option></select></label>
-          <button class="b">Guardar</button>
-        </form>
-        <p class="sub">Con clave temporal, el usuario debe cambiarla al entrar.</p>
-      </div>
-      <div class="tarjeta"><div id="tUsuarios"></div></div>
-    </div>
-
     <!-- Empresas -->
     <div data-panel="empresas" class="oculto">
       <div class="tarjeta">
@@ -232,7 +189,7 @@ const S = { yo: null, empresas: [], empresa: null, datos: null, vista: 'pend', s
 async function api(ruta, datos) {
   const r = await fetch('/api/' + ruta, datos === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
   const j = await r.json().catch(() => ({ error: 'Respuesta no válida del servidor' }));
-  if (r.status === 401 && ruta !== 'login' && ruta !== 'primer-admin') { iniciar(); throw new Error(j.error); }
+  if (r.status === 401) { setTimeout(() => location.reload(), 2500); throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   return j;
 }
@@ -241,25 +198,17 @@ function aviso(texto, tipo = 'ok', donde = '#msg') {
   el.innerHTML = texto ? `<div class="aviso ${tipo}">${esc(texto)}</div>` : '';
   if (texto && tipo === 'ok') setTimeout(() => { if (el.textContent.includes(texto)) el.innerHTML = ''; }, 6000);
 }
-const intentar = fn => async (...a) => { try { await fn(...a); } catch (e) { aviso(e.message, 'mal', $('#vApp').classList.contains('oculto') ? '#msgAcceso' : '#msg'); } };
+const intentar = fn => async (...a) => { try { await fn(...a); } catch (e) { aviso(e.message, 'mal'); } };
 
-// -------------------------------------------------------------- acceso
-async function iniciar() {
-  const { usuario, sin_usuarios } = await api('yo');
-  S.yo = usuario;
-  $('#vAcceso').classList.toggle('oculto', !!usuario && !usuario.cambiar_clave);
-  $('#vApp').classList.toggle('oculto', !usuario || !!usuario.cambiar_clave);
-  $('#fLogin').classList.toggle('oculto', !!usuario || sin_usuarios);
-  $('#fPrimer').classList.toggle('oculto', !sin_usuarios);
-  $('#fClave').classList.toggle('oculto', !(usuario && usuario.cambiar_clave));
-  if (usuario && !usuario.cambiar_clave) await abrirApp();
-}
+// -------------------------------------------------------------- acceso (desde el portal)
 const datosForm = f => Object.fromEntries(new FormData(f));
-$('#fLogin').onsubmit = intentar(async e => { e.preventDefault(); await api('login', datosForm(e.target)); e.target.reset(); aviso(''); await iniciar(); });
-$('#fPrimer').onsubmit = intentar(async e => { e.preventDefault(); await api('primer-admin', datosForm(e.target)); e.target.reset(); await iniciar(); });
-$('#fClave').onsubmit = intentar(async e => { e.preventDefault(); await api('clave', datosForm(e.target)); e.target.reset(); aviso('Clave actualizada', 'ok', '#msgAcceso'); await iniciar(); });
-$('#btnSalir').onclick = intentar(async () => { await api('salir', {}); location.reload(); });
-$('#btnClave').onclick = () => { S.yo.cambiar_clave = 1; $('#vApp').classList.add('oculto'); $('#vAcceso').classList.remove('oculto'); $('#fLogin').classList.add('oculto'); $('#fClave').classList.remove('oculto'); };
+async function iniciar() {
+  const { usuario, portal } = await api('yo');
+  $('#btnPortal').href = portal + '/';
+  if (!usuario) { location.href = portal + '/'; return; }
+  S.yo = usuario;
+  await abrirApp();
+}
 
 async function abrirApp() {
   $('#quien').textContent = `${S.yo.nombre} · ${S.yo.rol}`;
@@ -295,7 +244,6 @@ $('#tabs').onclick = intentar(async e => {
 async function refrescarPanel() {
   if (panel === 'conc') await cargarEstado();
   if (panel === 'lotes') await verLotes();
-  if (panel === 'usuarios') await verUsuarios();
   if (panel === 'empresas') verEmpresas();
 }
 
@@ -573,23 +521,6 @@ $('#tLotes').onclick = intentar(async e => {
 });
 
 // -------------------------------------------------------------- usuarios y empresas
-async function verUsuarios() {
-  const us = await api('usuarios');
-  $('#tUsuarios').innerHTML = `<table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Activo</th><th></th></tr></thead><tbody>` +
-    us.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.nombre)}</td><td>${esc(u.rol)}</td><td>${u.activo ? 'Sí' : 'No'}</td><td><button class="mini" data-editar='${esc(JSON.stringify(u))}'>Editar</button></td></tr>`).join('') + '</tbody></table>';
-}
-$('#tUsuarios').onclick = e => {
-  const b = e.target.closest('[data-editar]'); if (!b) return;
-  const u = JSON.parse(b.dataset.editar), f = $('#fUsuario');
-  f.email.value = u.email; f.nombre.value = u.nombre; f.rol.value = u.rol; f.activo.value = String(u.activo); f.clave.value = '';
-  f.scrollIntoView({ behavior: 'smooth' });
-};
-$('#fUsuario').onsubmit = intentar(async e => {
-  e.preventDefault();
-  const d = datosForm(e.target);
-  await api('usuarios', { ...d, activo: d.activo === '1', clave: d.clave || undefined });
-  aviso('Usuario guardado.'); e.target.reset(); await verUsuarios();
-});
 function verEmpresas() {
   $('#tEmpresas').innerHTML = `<table><thead><tr><th>#</th><th>Nombre</th><th>Origen</th><th></th></tr></thead><tbody>` +
     S.empresas.map(e => `<tr><td>${e.id}</td><td><input value="${esc(e.nombre)}" data-emp="${e.id}" style="width:100%"></td><td class="sub">${e.odoo_company_id ? 'Odoo (compañía ' + e.odoo_company_id + ')' : 'Excel'}</td><td><button class="mini" data-guardar-emp="${e.id}">Guardar nombre</button></td></tr>`).join('') + '</tbody></table>';

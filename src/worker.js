@@ -1,52 +1,37 @@
 /**
- * Conciliacion bancaria (Cloudflare Worker + D1).
+ * Conciliacion bancaria (Cloudflare Worker + D1). Tablero "Conciliaciones" del portal Latinbien.
  *
- * - Usuarios propios (no dependen de Odoo): correo + clave con PBKDF2; roles admin / operador / consulta.
+ * - Se entra desde el portal (pase firmado en /sso, como Cobranza); el rol sale de src/config.js.
  * - Libro interno y estados de cuenta se cargan en lote (Excel/CSV leido en el navegador) o a mano.
  * - Conciliacion automatica (referencia+monto, luego monto+fecha unico) y manual; casilla "verificado"
  *   para partidas que no tienen con quien cruzar.
  * - Nada se escribe en Odoo.
  *
- * Variables: SESION_HORAS. Secretos: SESION_SECRETO (32+ caracteres), CLAVE_INICIAL (solo para crear el
- * primer administrador; se puede borrar despues).
+ * Variables: SESION_HORAS. Secretos: SESION_SECRETO (32+ caracteres).
+ * Solo en local (.dev.vars): DEV_EMAIL permite entrar con /sso?dev=1 sin portal.
  */
 import { bancoClave, refNorm, leerFecha, leerMonto, conciliar } from '../public/normalizar.js';
+import { PORTAL, PORTAL_PUBLICA, TABLERO_ID, rolDe } from './config.js';
 
 const COOKIE = 'lb_conc';
 const enc = new TextEncoder();
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const deB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 
 class Falla extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 
-// ------------------------------------------------------------------ claves y sesion
-async function hashClave(clave, salHex) {
-  const k = await crypto.subtle.importKey('raw', enc.encode(clave), 'PBKDF2', false, ['deriveBits']);
-  const sal = Uint8Array.from(salHex.match(/../g), h => parseInt(h, 16));
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: 100000 }, k, 256));
-}
-const nuevaSal = () => hex(crypto.getRandomValues(new Uint8Array(16)));
-function validarClave(c) {
-  if (typeof c !== 'string' || c.length < 8) throw new Falla('La clave debe tener al menos 8 caracteres');
-}
-function igual(a, b) { // comparacion en tiempo constante
-  if (a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
-
+// ------------------------------------------------------------------ acceso (desde el portal)
 async function claveHmac(env) {
   if (!env.SESION_SECRETO || env.SESION_SECRETO.length < 32) throw new Falla('Falta configurar SESION_SECRETO', 500);
   return crypto.subtle.importKey('raw', enc.encode(env.SESION_SECRETO), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
+// SameSite=Lax: la entrada llega redirigida desde el portal (otro sitio); con Strict la cookie no viajaria.
 async function crearCookie(env, email) {
   const horas = Number(env.SESION_HORAS) || 12;
   const datos = b64url(enc.encode(JSON.stringify({ e: email, x: Date.now() + horas * 3600e3 })));
   const firma = b64url(await crypto.subtle.sign('HMAC', await claveHmac(env), enc.encode(datos)));
-  return `${COOKIE}=${datos}.${firma}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${horas * 3600}`;
+  return `${COOKIE}=${datos}.${firma}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${horas * 3600}`;
 }
 async function leerSesion(env, request) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
@@ -57,9 +42,21 @@ async function leerSesion(env, request) {
     if (!(await crypto.subtle.verify('HMAC', await claveHmac(env), deB64url(firma), enc.encode(datos)))) return null;
     const s = JSON.parse(new TextDecoder().decode(deB64url(datos)));
     if (!s.x || s.x < Date.now()) return null;
-    // El rol se lee de la base en cada pedido: si se desactiva al usuario, pierde acceso de inmediato.
-    const u = await env.DB.prepare('SELECT email, nombre, rol, cambiar_clave FROM usuarios WHERE email = ? AND activo = 1').bind(s.e).first();
-    return u || null;
+    const rol = rolDe(s.e); // si se le quita el rol en config.js, pierde acceso de inmediato
+    return rol ? { email: s.e, nombre: s.e.split('@')[0], rol } : null;
+  } catch (e) { return null; }
+}
+
+/** Pase del portal: firmado con su llave privada (ECDSA), dura 60 s y es solo para este tablero. */
+async function paseDelPortal(t) {
+  try {
+    const [datos, firma] = String(t || '').split('.');
+    if (!datos || !firma) return null;
+    const k = await crypto.subtle.importKey('jwk', PORTAL_PUBLICA, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, deB64url(firma), enc.encode(datos)))) return null;
+    const p = JSON.parse(new TextDecoder().decode(deB64url(datos)));
+    const e = String(p.e || '').toLowerCase();
+    return p.a === TABLERO_ID && p.x > Date.now() && p.x - Date.now() <= 120e3 && rolDe(e) ? e : null;
   } catch (e) { return null; }
 }
 
@@ -68,76 +65,7 @@ const exigir = (u, rol) => { if (PUEDE[u.rol] < PUEDE[rol]) throw new Falla('No 
 const bitacora = (env, u, accion, detalle) => env.DB.prepare('INSERT INTO bitacora (at, usuario, accion, detalle) VALUES (?, ?, ?, ?)')
   .bind(Date.now(), u, accion, detalle ? JSON.stringify(detalle).slice(0, 1000) : null).run();
 
-async function login(env, body) {
-  const email = String(body.email || '').trim().toLowerCase();
-  const clave = String(body.clave || '');
-  const ahora = Date.now();
-  const bloq = await env.DB.prepare('SELECT fallos, hasta FROM intentos WHERE email = ?').bind(email).first();
-  if (bloq && bloq.fallos >= 5 && bloq.hasta > ahora) throw new Falla('Demasiados intentos. Espera 15 minutos.', 429);
-  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE email = ? AND activo = 1').bind(email).first();
-  const ok = u && igual(await hashClave(clave, u.sal), u.hash);
-  if (!ok) {
-    const fallos = bloq && bloq.hasta > ahora ? bloq.fallos + 1 : 1;
-    await env.DB.prepare('INSERT INTO intentos (email, fallos, hasta) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET fallos = excluded.fallos, hasta = excluded.hasta')
-      .bind(email, fallos, ahora + 15 * 60e3).run();
-    throw new Falla('Correo o clave incorrectos', 401);
-  }
-  await env.DB.prepare('DELETE FROM intentos WHERE email = ?').bind(email).run();
-  await bitacora(env, email, 'entrar');
-  return json({ ok: true }, 200, { 'Set-Cookie': await crearCookie(env, email) });
-}
-
-/** Crea el primer administrador. Solo funciona mientras no exista ningun usuario y con CLAVE_INICIAL. */
-async function primerAdmin(env, body) {
-  const n = await env.DB.prepare('SELECT COUNT(*) n FROM usuarios').first('n');
-  if (n > 0) throw new Falla('Ya hay usuarios creados', 403);
-  if (!env.CLAVE_INICIAL || !igual(String(body.clave_inicial || ''), env.CLAVE_INICIAL)) throw new Falla('Clave inicial incorrecta', 401);
-  const email = String(body.email || '').trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Falla('Correo no valido');
-  validarClave(body.clave);
-  const sal = nuevaSal();
-  await env.DB.prepare('INSERT INTO usuarios (email, nombre, rol, hash, sal, cambiar_clave, creado) VALUES (?, ?, ?, ?, ?, 0, ?)')
-    .bind(email, String(body.nombre || email).slice(0, 80), 'admin', await hashClave(body.clave, sal), sal, Date.now()).run();
-  await bitacora(env, email, 'primer_admin');
-  return json({ ok: true }, 200, { 'Set-Cookie': await crearCookie(env, email) });
-}
-
-// ------------------------------------------------------------------ usuarios y empresas
-async function guardarUsuario(env, u, b) {
-  exigir(u, 'admin');
-  const email = String(b.email || '').trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Falla('Correo no valido');
-  if (!PUEDE.hasOwnProperty(b.rol)) throw new Falla('Rol no valido');
-  if (email === u.email && (b.rol !== 'admin' || b.activo === false)) throw new Falla('No puedes quitarte tu propio acceso de administrador');
-  const existe = await env.DB.prepare('SELECT email FROM usuarios WHERE email = ?').bind(email).first();
-  if (!existe) {
-    validarClave(b.clave);
-    const sal = nuevaSal();
-    await env.DB.prepare('INSERT INTO usuarios (email, nombre, rol, hash, sal, activo, cambiar_clave, creado) VALUES (?, ?, ?, ?, ?, 1, 1, ?)')
-      .bind(email, String(b.nombre || email).slice(0, 80), b.rol, await hashClave(b.clave, sal), sal, Date.now()).run();
-  } else {
-    await env.DB.prepare('UPDATE usuarios SET nombre = ?, rol = ?, activo = ? WHERE email = ?')
-      .bind(String(b.nombre || email).slice(0, 80), b.rol, b.activo === false ? 0 : 1, email).run();
-    if (b.clave) {
-      validarClave(b.clave);
-      const sal = nuevaSal();
-      await env.DB.prepare('UPDATE usuarios SET hash = ?, sal = ?, cambiar_clave = 1 WHERE email = ?').bind(await hashClave(b.clave, sal), sal, email).run();
-    }
-  }
-  await bitacora(env, u.email, existe ? 'editar_usuario' : 'crear_usuario', { email, rol: b.rol, activo: b.activo !== false });
-  return json({ ok: true });
-}
-
-async function cambiarClave(env, u, b) {
-  const r = await env.DB.prepare('SELECT hash, sal FROM usuarios WHERE email = ?').bind(u.email).first();
-  if (!igual(await hashClave(String(b.actual || ''), r.sal), r.hash)) throw new Falla('La clave actual no es correcta');
-  validarClave(b.nueva);
-  const sal = nuevaSal();
-  await env.DB.prepare('UPDATE usuarios SET hash = ?, sal = ?, cambiar_clave = 0 WHERE email = ?').bind(await hashClave(b.nueva, sal), sal, u.email).run();
-  await bitacora(env, u.email, 'cambiar_clave');
-  return json({ ok: true });
-}
-
+// ------------------------------------------------------------------ empresas
 async function guardarEmpresa(env, u, b) {
   exigir(u, 'admin');
   const nombre = String(b.nombre || '').trim().slice(0, 120);
@@ -364,29 +292,18 @@ async function api(request, env, url) {
   const ruta = url.pathname.replace(/^\/api\//, '');
   const metodo = request.method;
   const body = metodo === 'POST' ? await request.json().catch(() => ({})) : {};
-  // Los POST solo se aceptan desde la propia pagina (defensa extra ademas de SameSite=Strict).
+  // Los POST solo se aceptan desde la propia pagina (defensa extra ademas de SameSite=Lax).
   if (metodo !== 'GET') {
     const origen = request.headers.get('Origin');
-    if (origen && origen !== url.origin) throw new Falla('Origen no permitido', 403);
+    if (origen !== url.origin) throw new Falla('Origen no permitido', 403);
   }
-
-  if (ruta === 'login' && metodo === 'POST') return login(env, body);
-  if (ruta === 'primer-admin' && metodo === 'POST') return primerAdmin(env, body);
-  if (ruta === 'salir') return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0` });
 
   const u = await leerSesion(env, request);
-  if (ruta === 'yo') {
-    const hay = await env.DB.prepare('SELECT COUNT(*) n FROM usuarios').first('n');
-    return json({ usuario: u, sin_usuarios: hay === 0 });
-  }
-  if (!u) throw new Falla('Inicia sesion', 401);
-  if (u.cambiar_clave && ruta !== 'clave') throw new Falla('Debes cambiar tu clave antes de seguir', 403);
+  if (ruta === 'yo') return json({ usuario: u, portal: PORTAL });
+  if (!u) throw new Falla('Tu sesion termino. Entra de nuevo desde el portal.', 401);
 
-  if (ruta === 'clave' && metodo === 'POST') return cambiarClave(env, u, body);
   if (ruta === 'empresas' && metodo === 'GET') return json((await env.DB.prepare('SELECT * FROM empresas ORDER BY id').all()).results);
   if (ruta === 'empresas' && metodo === 'POST') return guardarEmpresa(env, u, body);
-  if (ruta === 'usuarios' && metodo === 'GET') { exigir(u, 'admin'); return json((await env.DB.prepare('SELECT email, nombre, rol, activo, creado FROM usuarios ORDER BY email').all()).results); }
-  if (ruta === 'usuarios' && metodo === 'POST') return guardarUsuario(env, u, body);
   if (ruta === 'cargar' && metodo === 'POST') return cargar(env, u, body);
   if (ruta === 'lotes' && metodo === 'GET') {
     const e = await empresaValida(env, url.searchParams.get('empresa_id'));
@@ -415,11 +332,23 @@ export default {
         return json({ error: e instanceof Falla ? e.message : 'Error interno: ' + String(e.message || e).slice(0, 200) }, e.status || 500);
       }
     }
+    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain' } });
+    if (url.pathname === '/sso') {
+      const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
+      const email = env.DEV_EMAIL && local && url.searchParams.get('dev') === '1' ? env.DEV_EMAIL : await paseDelPortal(url.searchParams.get('t'));
+      if (!email || !rolDe(email)) return Response.redirect(PORTAL + '/', 302);
+      await bitacora(env, email, 'entrar');
+      return new Response(null, { status: 302, headers: { Location: '/', 'Set-Cookie': await crearCookie(env, email) } });
+    }
+    if (url.pathname === '/salir') return new Response(null, { status: 302, headers: { Location: PORTAL + '/', 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` } });
+    // Sin sesion no se sirve ni la pagina: se vuelve al portal.
+    if (!(await leerSesion(env, request))) return Response.redirect(PORTAL + '/', 302);
     const r = await env.ASSETS.fetch(request);
     const h = new Headers(r.headers);
     h.set('X-Frame-Options', 'DENY');
     h.set('X-Content-Type-Options', 'nosniff');
     h.set('Referrer-Policy', 'same-origin');
+    h.set('X-Robots-Tag', 'noindex, nofollow');
     return new Response(r.body, { status: r.status, headers: h });
   },
 };

@@ -6,23 +6,6 @@ CREATE TABLE IF NOT EXISTS empresas (
   activa INTEGER NOT NULL DEFAULT 1
 );
 
-CREATE TABLE IF NOT EXISTS usuarios (
-  email TEXT PRIMARY KEY,
-  nombre TEXT NOT NULL,
-  rol TEXT NOT NULL CHECK (rol IN ('admin', 'operador', 'consulta')),
-  hash TEXT NOT NULL,
-  sal TEXT NOT NULL,
-  activo INTEGER NOT NULL DEFAULT 1,
-  cambiar_clave INTEGER NOT NULL DEFAULT 1,
-  creado INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS intentos (
-  email TEXT PRIMARY KEY,
-  fallos INTEGER NOT NULL,
-  hasta INTEGER NOT NULL
-);
-
 -- Cada carga masiva (Excel/CSV del libro o estado de cuenta). Anular un lote borra sus partidas.
 CREATE TABLE IF NOT EXISTS lotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
