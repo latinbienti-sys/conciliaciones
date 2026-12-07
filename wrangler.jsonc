@@ -9,7 +9,7 @@
   "observability": { "enabled": true },
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "d1_databases": [
-    { "binding": "DB", "database_name": "conciliacion-latinbien", "database_id": "PENDIENTE" }
+    { "binding": "DB", "database_name": "conciliacion-latinbien", "database_id": "2f4c3b5c-2dd8-42aa-9ec1-147bc57bd5af" }
   ],
   "vars": { "SESION_HORAS": "12" }
   // Secretos (no van aqui): SESION_SECRETO, CLAVE_INICIAL -> npx wrangler secret put <NOMBRE>
