@@ -11,6 +11,8 @@
 export const USUARIOS = {
   'latinbienti@latinbien.com': 'admin',
   'yarley@latinbien.com': 'admin',
+  'presidencia@latinbien.com': 'consulta',
+  'vicepresidencia@latinbien.com': 'consulta',
 };
 
 export const PORTAL = 'https://portal-latinbien.latinbien-membresia.workers.dev';
