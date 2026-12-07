@@ -10,6 +10,7 @@ export const BANCOS = [
   { clave: 'banesco', nombre: 'Banesco', moneda: 'Bs', palabras: ['banesco'] },
   { clave: 'mercantil', nombre: 'Mercantil', moneda: 'Bs', palabras: ['mercantil'] },
   { clave: 'venezuela', nombre: 'Banco de Venezuela', moneda: 'Bs', palabras: ['venezuela', 'bdv'] },
+  { clave: 'bancamiga', nombre: 'Bancamiga', moneda: 'Bs', palabras: ['bancamiga', 'banca amiga'] },
   { clave: 'zelle', nombre: 'Zelle', moneda: 'US$', palabras: ['zelle'] },
   { clave: 'binance', nombre: 'Binance', moneda: 'US$', palabras: ['binance', 'usdt'] },
   { clave: 'paypal', nombre: 'PayPal', moneda: 'US$', palabras: ['paypal'] },
@@ -144,6 +145,7 @@ const PISTAS = {
   nombre: ['nombre', 'cliente', 'name', 'beneficiario', 'ordenante', 'from', 'pagador'],
   banco: ['banco', 'bank', 'cuenta', 'forma de pago', 'metodo'],
   descripcion: ['descripcion', 'concepto', 'detalle', 'description', 'observacion', 'memo'],
+  saldo: ['saldo', 'balance'],
 };
 const limpio = s => sinAcentos(s).toLowerCase().replace(/[^a-z0-9 .]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -195,8 +197,82 @@ export function armarPartidas(filas, mapa, tipo, bancoFijo = '') {
       p.banco = String(celda(f, 'banco') ?? '').trim().slice(0, 60) || bancoFijo;
     } else {
       p.descripcion = String(celda(f, 'descripcion') ?? '').trim().slice(0, 200);
+      const saldo = leerMonto(celda(f, 'saldo'));
+      if (saldo !== null) p.saldo = saldo; // solo para revisar el cuadre; no se guarda
     }
     ok.push(p);
   });
   return { ok, errores };
+}
+
+// ------------------------------------------------------------ estados de cuenta en PDF
+
+const RE_FECHA_PDF = /^(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\s+(.*)$/;
+const RE_MONTO_PDF = /^-?\(?[\d.]{1,15},\d{2}\)?-?$|^-?[\d,]{1,15}\.\d{2}$/;
+
+/**
+ * Convierte las lineas de texto de un estado de cuenta en PDF en una tabla.
+ * Toma las lineas que empiezan con una fecha y terminan en montos; el primer dato despues de la fecha es la
+ * referencia si tiene digitos. Formato de Bancamiga (y la mayoria de bancos venezolanos):
+ *   Fecha | Referencia | Descripcion | Debito | Credito | Saldo
+ * Con 3 montos al final: Debito, Credito, Saldo. Con 2: Monto, Saldo. Con 1: Monto.
+ * Devuelve { encabezados, filas, saldoInicial }.
+ */
+export function tablaDesdePdf(lineas) {
+  let saldoInicial = null, nMontos = 0;
+  const filas = [];
+  for (const l of lineas) {
+    const t = String(l).replace(/\s+/g, ' ').trim();
+    const si = t.match(/saldo\s+(inicial|anterior)\s*:?\s*(-?[\d.,]+)/i);
+    if (si && saldoInicial === null) saldoInicial = leerMonto(si[2]);
+    const m = t.match(RE_FECHA_PDF);
+    if (!m || !leerFecha(m[1])) continue;
+    const partes = m[2].split(' ');
+    const montos = [];
+    while (partes.length && RE_MONTO_PDF.test(partes[partes.length - 1]) && montos.length < 3) montos.unshift(partes.pop());
+    if (!montos.length) continue;
+    const ref = partes.length > 1 && /\d/.test(partes[0]) ? partes.shift() : '';
+    filas.push({ fecha: m[1], ref, desc: partes.join(' '), montos });
+    nMontos = Math.max(nMontos, montos.length);
+  }
+  const nombres = nMontos >= 3 ? ['Débito', 'Crédito', 'Saldo'] : nMontos === 2 ? ['Monto', 'Saldo'] : ['Monto'];
+  return {
+    encabezados: ['Fecha', 'Referencia', 'Descripción', ...nombres],
+    // Si una linea trae menos montos, se alinean a la derecha (el saldo siempre es el ultimo).
+    filas: filas.map(f => [f.fecha, f.ref, f.desc, ...Array(nombres.length - f.montos.length).fill(''), ...f.montos]),
+    saldoInicial,
+  };
+}
+
+/**
+ * Revisa que cada saldo = saldo anterior + monto. Si cuadra fila por fila, la lectura no perdio ni
+ * cambio ningun movimiento. Devuelve { ok, filas_revisadas, primera_falla } o null si no hay saldos.
+ */
+export function revisarSaldos(partidas, saldoInicial) {
+  const conSaldo = partidas.filter(p => typeof p.saldo === 'number');
+  if (!conSaldo.length || conSaldo.length !== partidas.length) return null;
+  let previo = saldoInicial ?? Math.round((partidas[0].saldo - partidas[0].monto) * 100) / 100;
+  for (let i = 0; i < partidas.length; i++) {
+    const esperado = Math.round((previo + partidas[i].monto) * 100) / 100;
+    if (Math.abs(esperado - partidas[i].saldo) > 0.005) return { ok: false, filas_revisadas: i, primera_falla: { fila: i + 1, esperado, saldo: partidas[i].saldo } };
+    previo = partidas[i].saldo;
+  }
+  return { ok: true, filas_revisadas: partidas.length, saldo_final: previo };
+}
+
+/**
+ * Arma lineas de texto con las piezas que entrega pdf.js (cada una con su posicion x, y).
+ * Piezas con la misma altura (±2 pt) forman una linea; se ordenan de izquierda a derecha.
+ */
+export function lineasDesdePiezas(piezas) {
+  const filas = [];
+  for (const p of piezas) {
+    const s = String(p.str || '').trim();
+    if (!s) continue;
+    const x = p.transform[4], y = p.transform[5];
+    let f = filas.find(r => Math.abs(r.y - y) <= 2);
+    if (!f) filas.push(f = { y, partes: [] });
+    f.partes.push({ x, s });
+  }
+  return filas.sort((a, b) => b.y - a.y).map(f => f.partes.sort((a, b) => a.x - b.x).map(p => p.s).join(' '));
 }

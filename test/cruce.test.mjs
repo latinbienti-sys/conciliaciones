@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { leerMonto, leerFecha, refNorm, refCoincide, bancoClave, conciliar, armarPartidas, sugerirColumnas, filaEncabezado } from '../public/normalizar.js';
+import { tablaDesdePdf, revisarSaldos, lineasDesdePiezas, leerMonto, leerFecha, refNorm, refCoincide, bancoClave, conciliar, armarPartidas, sugerirColumnas, filaEncabezado } from '../public/normalizar.js';
 
 let n = 0;
 const t = (nombre, fn) => { fn(); n++; };
@@ -79,6 +79,24 @@ t('sugerir columnas y encabezado', () => {
   assert.deepEqual(m, { fecha: 0, referencia: 1, descripcion: 2, credito: 4, debito: 3 });
   const l = sugerirColumnas(['Fecha', 'Referencia', 'Monto', 'Nombre', 'Banco'], ['fecha', 'referencia', 'monto', 'nombre', 'banco']);
   assert.deepEqual(l, { fecha: 0, referencia: 1, monto: 2, nombre: 3, banco: 4 });
+});
+
+t('PDF tipo Bancamiga: tabla, cuadre de saldos y banco', () => {
+  const piezas = [['Saldo Inicial: 1.000,00', 400, 700], ['Fecha', 50, 650], ['01-11-2026', 50, 600], ['111', 110, 600], ['Pago de intereses', 170, 600], ['0,00', 380, 600], ['10,00', 460, 600], ['1.010,00', 540, 600],
+    ['02-11-2026', 50, 580], ['222', 110, 580], ['Comision', 170, 580], ['5,50', 380, 580], ['0,00', 460, 580], ['1.004,50', 540, 580], ['Total Debitos 1', 170, 560], ['5,50', 380, 560]]
+    .map(([str, x, y]) => ({ str, transform: [1, 0, 0, 1, x, y] }));
+  const lineas = lineasDesdePiezas(piezas);
+  assert.equal(lineas[2], '01-11-2026 111 Pago de intereses 0,00 10,00 1.010,00');
+  const tb = tablaDesdePdf(lineas);
+  assert.equal(tb.saldoInicial, 1000);
+  assert.deepEqual(tb.encabezados, ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo']);
+  assert.equal(tb.filas.length, 2);
+  const r = armarPartidas(tb.filas, { fecha: 0, referencia: 1, descripcion: 2, debito: 3, credito: 4, saldo: 5 }, 'banco');
+  assert.deepEqual(r.ok.map(p => p.monto), [10, -5.5]);
+  assert.deepEqual(revisarSaldos(r.ok, tb.saldoInicial), { ok: true, filas_revisadas: 2, saldo_final: 1004.5 });
+  r.ok[1].monto = -6;
+  assert.equal(revisarSaldos(r.ok, tb.saldoInicial).ok, false);
+  assert.equal(bancoClave('Banca Amiga'), 'bancamiga');
 });
 
 console.log(`ok: ${n} grupos de pruebas`);

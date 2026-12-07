@@ -123,7 +123,7 @@
             <select id="cTipo"><option value="libro">Registro interno (fecha, referencia, monto, nombre, banco)</option><option value="banco">Estado de cuenta del banco</option></select>
           </label>
           <label>Banco <select id="cBanco"></select></label>
-          <label>Archivo (Excel o CSV) <input type="file" id="cArchivo" accept=".xlsx,.xls,.csv,.txt,.ods"></label>
+          <label>Archivo (Excel, CSV o PDF) <input type="file" id="cArchivo" accept=".xlsx,.xls,.csv,.txt,.ods,.pdf"></label>
           <button class="b sec" id="btnPlantilla">Descargar plantilla del registro</button>
         </div>
         <p class="sub" id="cAyuda"></p>
@@ -174,7 +174,7 @@
 
 <script src="xlsx.full.min.js"></script>
 <script type="module">
-import { BANCOS, bancoClave, bancoNombre, bancoMoneda, sugerirColumnas, filaEncabezado, armarPartidas } from './normalizar.js';
+import { BANCOS, bancoClave, bancoNombre, bancoMoneda, sugerirColumnas, filaEncabezado, armarPartidas, tablaDesdePdf, revisarSaldos, lineasDesdePiezas } from './normalizar.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -416,7 +416,7 @@ $('#btnExportar').onclick = () => {
 // -------------------------------------------------------------- carga masiva
 const CAMPOS = {
   libro: [['fecha', 'Fecha', 1], ['referencia', 'Referencia', 0], ['monto', 'Monto', 1], ['nombre', 'Nombre', 0], ['banco', 'Banco', 0]],
-  banco: [['fecha', 'Fecha', 1], ['referencia', 'Referencia', 0], ['descripcion', 'Descripción', 0], ['monto', 'Monto con signo', 0], ['credito', 'Crédito / abono', 0], ['debito', 'Débito / cargo', 0]],
+  banco: [['fecha', 'Fecha', 1], ['referencia', 'Referencia', 0], ['descripcion', 'Descripción', 0], ['monto', 'Monto con signo', 0], ['credito', 'Crédito / abono', 0], ['debito', 'Débito / cargo', 0], ['saldo', 'Saldo (para revisar)', 0]],
 };
 const C = { libro: null, hojas: null, hoja: null, filas: [], enc: 0, mapa: {} };
 
@@ -433,12 +433,39 @@ $('#cTipo').onchange = actualizarAyudaCarga;
 $('#cArchivo').onchange = intentar(async e => {
   const f = e.target.files[0]; if (!f) return;
   const buf = await f.arrayBuffer();
-  C.libro = XLSX.read(buf, { type: 'array', cellDates: false, raw: false, codepage: 65001 });
   C.archivo = f.name;
+  C.saldoInicial = null;
+  if (/\.pdf$/i.test(f.name)) return leerPdf(buf);
+  C.libro = XLSX.read(buf, { type: 'array', cellDates: false, raw: false, codepage: 65001 });
   C.hoja = C.libro.SheetNames[0];
   leerHoja();
 });
+
+// PDF: se lee el texto en el navegador (pdf.js) y se convierte en tabla; el archivo no se sube.
+async function leerPdf(buf) {
+  aviso('Leyendo el PDF…', 'info');
+  const pdfjs = await import('./pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdfjs/pdf.worker.min.mjs', location.href).href;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+  const lineas = [];
+  for (let i = 1; i <= doc.numPages; i++) lineas.push(...lineasDesdePiezas((await (await doc.getPage(i)).getTextContent()).items));
+  const t = tablaDesdePdf(lineas);
+  if (!t.filas.length) throw new Error('No se encontraron movimientos en el PDF. Si es un escaneo (imagen), pide al banco el estado de cuenta en Excel o en PDF con texto.');
+  aviso('');
+  $('#cTipo').value = 'banco';
+  const texto = lineas.join(' ');
+  const banco = BANCOS.find(b => b.palabras.some(p => p.length > 4 && texto.toLowerCase().includes(p)));
+  if (banco && !$('#cBanco').value) $('#cBanco').value = banco.clave;
+  actualizarAyudaCarga();
+  C.libro = { SheetNames: ['PDF'], Sheets: {} };
+  C.hoja = 'PDF';
+  C.filas = [t.encabezados, ...t.filas];
+  C.enc = 0;
+  C.saldoInicial = t.saldoInicial;
+  armarMapa(true);
+}
 function leerHoja() {
+  if (C.hoja === 'PDF') return armarMapa(true);
   const h = C.libro.Sheets[C.hoja];
   C.filas = XLSX.utils.sheet_to_json(h, { header: 1, raw: true, defval: '', blankrows: false });
   C.enc = filaEncabezado(C.filas);
@@ -466,7 +493,11 @@ function previa() {
   const sinMonto = tipo === 'banco' ? (C.mapa.monto === undefined && C.mapa.credito === undefined && C.mapa.debito === undefined) : C.mapa.monto === undefined;
   const cols = tipo === 'libro' ? ['fecha', 'referencia', 'nombre', 'banco', 'monto'] : ['fecha', 'referencia', 'descripcion', 'monto'];
   const total = r.ok.reduce((s, x) => s + x.monto, 0);
-  $('#cPrevia').innerHTML = (C.mapa.fecha === undefined || sinMonto ? '<div class="aviso mal">Falta indicar la columna de fecha y la de monto.</div>' : '') +
+  const cuadre = tipo === 'banco' ? revisarSaldos(r.ok, C.saldoInicial) : null;
+  const msjCuadre = !cuadre ? '' : cuadre.ok
+    ? `<div class="aviso ok">✓ Los saldos cuadran fila por fila${C.saldoInicial !== null ? ` desde el saldo inicial ${fmt(C.saldoInicial)}` : ''} hasta el saldo final ${fmt(cuadre.saldo_final)}: no falta ningún movimiento.</div>`
+    : `<div class="aviso mal">Los saldos no cuadran en la fila ${cuadre.primera_falla.fila}: el saldo debería ser ${fmt(cuadre.primera_falla.esperado)} y el archivo dice ${fmt(cuadre.primera_falla.saldo)}. Puede faltar un movimiento o estar leído mal; revisa antes de cargar.</div>`;
+  $('#cPrevia').innerHTML = msjCuadre + (C.mapa.fecha === undefined || sinMonto ? '<div class="aviso mal">Falta indicar la columna de fecha y la de monto.</div>' : '') +
     `<p><b>${r.ok.length}</b> filas listas · total ${fmt(total)}${r.errores.length ? ` · <span class="neg">${r.errores.length} filas no se cargarán</span>` : ''}</p>` +
     `<div class="caja-tabla" style="max-height:300px"><table><thead><tr>${cols.map(c => `<th class="${c === 'monto' ? 'n' : ''}">${c}</th>`).join('')}</tr></thead><tbody>` +
     r.ok.slice(0, 15).map(x => `<tr>${cols.map(c => c === 'monto' ? `<td class="n">${monto(x.monto)}</td>` : `<td>${esc(c === 'fecha' ? fechaCorta(x.fecha) : x[c])}</td>`).join('')}</tr>`).join('') +
