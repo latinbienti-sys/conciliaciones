@@ -1,0 +1,16 @@
+{
+  // Conciliacion bancaria Latinbien. Worker independiente; base D1 propia. Nada se escribe en Odoo.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "conciliacion-latinbien",
+  "main": "./src/worker.js",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "conciliacion-latinbien", "database_id": "PENDIENTE" }
+  ],
+  "vars": { "SESION_HORAS": "12" }
+  // Secretos (no van aqui): SESION_SECRETO, CLAVE_INICIAL -> npx wrangler secret put <NOMBRE>
+}

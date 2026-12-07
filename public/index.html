@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conciliación bancaria · Latinbien</title>
+<style>
+  :root { --azul:#12355b; --azul2:#1d4e89; --fondo:#f4f6f9; --linea:#dde3ea; --texto:#1f2933; --suave:#64748b;
+          --verde:#15803d; --verdeF:#e8f6ed; --ambar:#b45309; --ambarF:#fff6e5; --rojo:#b91c1c; --rojoF:#fdecec; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--texto); background:var(--fondo); }
+  header { background:var(--azul); color:#fff; padding:10px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .esp { flex:1; }
+  header select { background:#fff; border:0; border-radius:6px; padding:6px 8px; max-width:340px; }
+  header .quien { font-size:13px; opacity:.85; }
+  nav { background:#fff; border-bottom:1px solid var(--linea); padding:0 20px; display:flex; gap:4px; flex-wrap:wrap; }
+  nav button { background:none; border:0; border-bottom:3px solid transparent; padding:11px 12px; cursor:pointer; color:var(--suave); font-size:14px; }
+  nav button.activo { color:var(--azul); border-color:var(--azul2); font-weight:600; }
+  main { padding:18px 20px 60px; max-width:1500px; margin:0 auto; }
+  .tarjeta { background:#fff; border:1px solid var(--linea); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .fila { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--suave); }
+  input, select, textarea { font:inherit; padding:7px 9px; border:1px solid #c9d2dc; border-radius:6px; background:#fff; color:var(--texto); }
+  button.b { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--azul2); background:var(--azul2); color:#fff; cursor:pointer; }
+  button.b.sec { background:#fff; color:var(--azul2); }
+  button.b.peligro { background:#fff; color:var(--rojo); border-color:var(--rojo); }
+  button.b:disabled { opacity:.5; cursor:default; }
+  button.mini { font:inherit; font-size:12px; padding:3px 8px; border-radius:5px; border:1px solid #c9d2dc; background:#fff; cursor:pointer; }
+  .oculto { display:none !important; }
+  .aviso { padding:10px 12px; border-radius:8px; margin:10px 0; }
+  .aviso.ok { background:var(--verdeF); color:var(--verde); }
+  .aviso.mal { background:var(--rojoF); color:var(--rojo); }
+  .aviso.info { background:var(--ambarF); color:var(--ambar); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; font-weight:600; color:var(--suave); border-bottom:2px solid var(--linea); padding:6px 6px; position:sticky; top:0; background:#fff; white-space:nowrap; }
+  td { border-bottom:1px solid #eef1f5; padding:5px 6px; vertical-align:middle; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.sel td { background:#e6efff; }
+  tr.verif td { background:#f6fbf7; }
+  .neg { color:var(--rojo); }
+  .chip { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; background:#eef2f7; color:var(--suave); white-space:nowrap; }
+  .chip.ref { background:var(--verdeF); color:var(--verde); }
+  .chip.mf { background:var(--ambarF); color:var(--ambar); }
+  .chip.man { background:#e8eefc; color:var(--azul2); }
+  .resumen { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px; }
+  .kpi { background:#fff; border:1px solid var(--linea); border-radius:10px; padding:10px 12px; }
+  .kpi .t { font-size:12px; color:var(--suave); }
+  .kpi .v { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .kpi .s { font-size:12px; color:var(--suave); }
+  .dos { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width: 1100px) { .dos { grid-template-columns:1fr; } }
+  .caja-tabla { max-height:62vh; overflow:auto; border:1px solid var(--linea); border-radius:8px; }
+  .barra-cruce { position:sticky; bottom:0; background:var(--azul); color:#fff; padding:10px 14px; border-radius:8px; display:flex; gap:14px; align-items:center; margin-top:10px; }
+  .barra-cruce button { background:#fff; color:var(--azul); border:0; }
+  .nota { width:100%; min-width:110px; font-size:12px; padding:3px 6px; }
+  .acceso { max-width:380px; margin:8vh auto; }
+  .acceso h2 { margin-top:0; color:var(--azul); }
+  .acceso label { margin-bottom:10px; }
+  .segm { display:inline-flex; border:1px solid #c9d2dc; border-radius:6px; overflow:hidden; }
+  .segm button { border:0; background:#fff; padding:6px 11px; cursor:pointer; font:inherit; font-size:13px; }
+  .segm button.activo { background:var(--azul2); color:#fff; }
+  h3 { margin:0 0 10px; font-size:15px; color:var(--azul); }
+  .sub { color:var(--suave); font-size:12px; }
+</style>
+</head>
+<body>
+
+<!-- Acceso -->
+<section id="vAcceso" class="oculto">
+  <div class="tarjeta acceso">
+    <h2>Conciliación bancaria</h2>
+    <form id="fLogin">
+      <label>Correo <input name="email" type="email" required autocomplete="username"></label>
+      <label>Clave <input name="clave" type="password" required autocomplete="current-password"></label>
+      <button class="b" style="width:100%">Entrar</button>
+    </form>
+    <form id="fPrimer" class="oculto">
+      <p class="sub">No hay usuarios todavía. Crea el primer administrador con la clave inicial del sistema.</p>
+      <label>Clave inicial del sistema <input name="clave_inicial" type="password" required></label>
+      <label>Nombre <input name="nombre" required></label>
+      <label>Correo <input name="email" type="email" required></label>
+      <label>Tu clave (8+ caracteres) <input name="clave" type="password" minlength="8" required autocomplete="new-password"></label>
+      <button class="b" style="width:100%">Crear administrador</button>
+    </form>
+    <form id="fClave" class="oculto">
+      <p class="sub">Cambia la clave que te asignaron antes de seguir.</p>
+      <label>Clave actual <input name="actual" type="password" required></label>
+      <label>Clave nueva (8+ caracteres) <input name="nueva" type="password" minlength="8" required autocomplete="new-password"></label>
+      <button class="b" style="width:100%">Guardar clave</button>
+    </form>
+    <div id="msgAcceso"></div>
+  </div>
+</section>
+
+<!-- Aplicacion -->
+<section id="vApp" class="oculto">
+  <header>
+    <h1>Conciliación bancaria</h1>
+    <select id="selEmpresa" aria-label="Empresa"></select>
+    <span class="esp"></span>
+    <span class="quien" id="quien"></span>
+    <button class="mini" id="btnClave">Cambiar clave</button>
+    <button class="mini" id="btnSalir">Salir</button>
+  </header>
+  <nav id="tabs">
+    <button data-tab="conc" class="activo">Conciliación</button>
+    <button data-tab="cargar" data-rol="operador">Cargar datos</button>
+    <button data-tab="manual" data-rol="operador">Registro manual</button>
+    <button data-tab="lotes">Cargas</button>
+    <button data-tab="usuarios" data-rol="admin">Usuarios</button>
+    <button data-tab="empresas" data-rol="admin">Empresas</button>
+  </nav>
+  <main>
+    <div id="msg"></div>
+
+    <!-- Conciliacion -->
+    <div data-panel="conc">
+      <div class="tarjeta">
+        <div class="fila">
+          <label>Desde <input type="date" id="fDesde"></label>
+          <label>Hasta <input type="date" id="fHasta"></label>
+          <label>Banco <select id="fBanco"></select></label>
+          <label>Buscar <input id="fBuscar" placeholder="referencia, nombre, monto…"></label>
+          <button class="b sec" id="btnActualizar">Actualizar</button>
+          <button class="b" id="btnAuto" data-rol="operador">Conciliar automático</button>
+          <button class="b sec" id="btnExportar">Exportar Excel</button>
+        </div>
+      </div>
+      <div class="resumen" id="resumen"></div>
+      <div class="tarjeta" id="porBanco"></div>
+      <div class="fila" style="margin-bottom:10px">
+        <div class="segm" id="vista">
+          <button data-v="pend" class="activo">Pendientes</button>
+          <button data-v="verif">Verificados sin contraparte</button>
+          <button data-v="conc">Conciliados</button>
+        </div>
+        <span class="sub" id="ayudaVista"></span>
+      </div>
+      <div id="listas"></div>
+    </div>
+
+    <!-- Cargar -->
+    <div data-panel="cargar" class="oculto">
+      <div class="tarjeta">
+        <h3>Carga masiva</h3>
+        <div class="fila">
+          <label>¿Qué vas a cargar?
+            <select id="cTipo"><option value="libro">Registro interno (fecha, referencia, monto, nombre, banco)</option><option value="banco">Estado de cuenta del banco</option></select>
+          </label>
+          <label>Banco <select id="cBanco"></select></label>
+          <label>Archivo (Excel o CSV) <input type="file" id="cArchivo" accept=".xlsx,.xls,.csv,.txt,.ods"></label>
+          <button class="b sec" id="btnPlantilla">Descargar plantilla del registro</button>
+        </div>
+        <p class="sub" id="cAyuda"></p>
+      </div>
+      <div class="tarjeta oculto" id="cMapa">
+        <div class="fila" id="cHojas"></div>
+        <p class="sub">Revisa qué columna del archivo corresponde a cada dato. Se detectan solas cuando el encabezado es claro.</p>
+        <div class="fila" id="cColumnas"></div>
+        <div id="cPrevia" style="margin-top:12px"></div>
+        <div class="fila" style="margin-top:12px"><button class="b" id="btnCargar">Cargar</button></div>
+      </div>
+    </div>
+
+    <!-- Registro manual -->
+    <div data-panel="manual" class="oculto">
+      <div class="tarjeta">
+        <h3>Agregar al registro interno</h3>
+        <form id="fManual" class="fila">
+          <label>Fecha <input type="date" name="fecha" required></label>
+          <label>Referencia <input name="referencia"></label>
+          <label>Monto <input name="monto" required placeholder="1.234,56"></label>
+          <label>Nombre <input name="nombre"></label>
+          <label>Banco <select name="banco" id="mBanco"></select></label>
+          <button class="b">Agregar</button>
+        </form>
+        <p class="sub">Los montos de salida (pagos, comisiones) se escriben en negativo.</p>
+      </div>
+    </div>
+
+    <!-- Lotes -->
+    <div data-panel="lotes" class="oculto">
+      <div class="tarjeta"><h3>Cargas realizadas</h3><div id="tLotes"></div></div>
+    </div>
+
+    <!-- Usuarios -->
+    <div data-panel="usuarios" class="oculto">
+      <div class="tarjeta">
+        <h3>Usuario</h3>
+        <form id="fUsuario" class="fila">
+          <label>Correo <input name="email" type="email" required></label>
+          <label>Nombre <input name="nombre" required></label>
+          <label>Rol <select name="rol"><option value="operador">Operador (carga y concilia)</option><option value="consulta">Consulta (solo ve)</option><option value="admin">Administrador</option></select></label>
+          <label>Clave temporal <input name="clave" type="text" minlength="8" placeholder="solo al crear o reiniciar"></label>
+          <label>Activo <select name="activo"><option value="1">Sí</option><option value="0">No</option></select></label>
+          <button class="b">Guardar</button>
+        </form>
+        <p class="sub">Con clave temporal, el usuario debe cambiarla al entrar.</p>
+      </div>
+      <div class="tarjeta"><div id="tUsuarios"></div></div>
+    </div>
+
+    <!-- Empresas -->
+    <div data-panel="empresas" class="oculto">
+      <div class="tarjeta">
+        <h3>Empresas</h3>
+        <div id="tEmpresas"></div>
+        <form id="fEmpresa" class="fila" style="margin-top:12px">
+          <label>Nueva empresa <input name="nombre" required></label>
+          <button class="b">Agregar</button>
+        </form>
+      </div>
+    </div>
+  </main>
+</section>
+
+<script src="xlsx.full.min.js"></script>
+<script type="module">
+import { BANCOS, bancoClave, bancoNombre, bancoMoneda, sugerirColumnas, filaEncabezado, armarPartidas } from './normalizar.js';
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const fmt = n => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const monto = n => `<span class="${n < 0 ? 'neg' : ''}">${fmt(n)}</span>`;
+const fechaCorta = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '';
+const NIVEL = { consulta: 0, operador: 1, admin: 2 };
+
+const S = { yo: null, empresas: [], empresa: null, datos: null, vista: 'pend', sel: { libro: null, banco: null } };
+
+async function api(ruta, datos) {
+  const r = await fetch('/api/' + ruta, datos === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+  const j = await r.json().catch(() => ({ error: 'Respuesta no válida del servidor' }));
+  if (r.status === 401 && ruta !== 'login' && ruta !== 'primer-admin') { iniciar(); throw new Error(j.error); }
+  if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
+  return j;
+}
+function aviso(texto, tipo = 'ok', donde = '#msg') {
+  const el = $(donde);
+  el.innerHTML = texto ? `<div class="aviso ${tipo}">${esc(texto)}</div>` : '';
+  if (texto && tipo === 'ok') setTimeout(() => { if (el.textContent.includes(texto)) el.innerHTML = ''; }, 6000);
+}
+const intentar = fn => async (...a) => { try { await fn(...a); } catch (e) { aviso(e.message, 'mal', $('#vApp').classList.contains('oculto') ? '#msgAcceso' : '#msg'); } };
+
+// -------------------------------------------------------------- acceso
+async function iniciar() {
+  const { usuario, sin_usuarios } = await api('yo');
+  S.yo = usuario;
+  $('#vAcceso').classList.toggle('oculto', !!usuario && !usuario.cambiar_clave);
+  $('#vApp').classList.toggle('oculto', !usuario || !!usuario.cambiar_clave);
+  $('#fLogin').classList.toggle('oculto', !!usuario || sin_usuarios);
+  $('#fPrimer').classList.toggle('oculto', !sin_usuarios);
+  $('#fClave').classList.toggle('oculto', !(usuario && usuario.cambiar_clave));
+  if (usuario && !usuario.cambiar_clave) await abrirApp();
+}
+const datosForm = f => Object.fromEntries(new FormData(f));
+$('#fLogin').onsubmit = intentar(async e => { e.preventDefault(); await api('login', datosForm(e.target)); e.target.reset(); aviso(''); await iniciar(); });
+$('#fPrimer').onsubmit = intentar(async e => { e.preventDefault(); await api('primer-admin', datosForm(e.target)); e.target.reset(); await iniciar(); });
+$('#fClave').onsubmit = intentar(async e => { e.preventDefault(); await api('clave', datosForm(e.target)); e.target.reset(); aviso('Clave actualizada', 'ok', '#msgAcceso'); await iniciar(); });
+$('#btnSalir').onclick = intentar(async () => { await api('salir', {}); location.reload(); });
+$('#btnClave').onclick = () => { S.yo.cambiar_clave = 1; $('#vApp').classList.add('oculto'); $('#vAcceso').classList.remove('oculto'); $('#fLogin').classList.add('oculto'); $('#fClave').classList.remove('oculto'); };
+
+async function abrirApp() {
+  $('#quien').textContent = `${S.yo.nombre} · ${S.yo.rol}`;
+  $$('[data-rol]').forEach(el => el.classList.toggle('oculto', NIVEL[S.yo.rol] < NIVEL[el.dataset.rol]));
+  S.empresas = await api('empresas');
+  const activas = S.empresas.filter(e => e.activa);
+  const guardada = Number(localStorage.getItem('conc_empresa'));
+  S.empresa = (activas.find(e => e.id === guardada) || activas[0] || {}).id;
+  $('#selEmpresa').innerHTML = activas.map(e => `<option value="${e.id}" ${e.id === S.empresa ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('');
+  const opcionesBanco = (todos) => (todos ? `<option value="">${todos}</option>` : '') + BANCOS.map(b => `<option value="${b.clave}">${esc(b.nombre)} (${b.moneda})</option>`).join('');
+  $('#fBanco').innerHTML = opcionesBanco('Todos');
+  $('#cBanco').innerHTML = opcionesBanco('(según la columna Banco)');
+  $('#mBanco').innerHTML = opcionesBanco('—');
+  const hoy = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  $('#fDesde').value ||= hoy.slice(0, 8) + '01';
+  $('#fHasta').value ||= hoy;
+  $('#fManual').fecha.value = hoy;
+  actualizarAyudaCarga();
+  await cargarEstado();
+}
+$('#selEmpresa').onchange = intentar(async e => { S.empresa = Number(e.target.value); localStorage.setItem('conc_empresa', S.empresa); await refrescarPanel(); });
+
+// -------------------------------------------------------------- pestañas
+let panel = 'conc';
+$('#tabs').onclick = intentar(async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  panel = b.dataset.tab;
+  $$('#tabs button').forEach(x => x.classList.toggle('activo', x === b));
+  $$('[data-panel]').forEach(p => p.classList.toggle('oculto', p.dataset.panel !== panel));
+  aviso('');
+  await refrescarPanel();
+});
+async function refrescarPanel() {
+  if (panel === 'conc') await cargarEstado();
+  if (panel === 'lotes') await verLotes();
+  if (panel === 'usuarios') await verUsuarios();
+  if (panel === 'empresas') verEmpresas();
+}
+
+// -------------------------------------------------------------- conciliacion
+async function cargarEstado() {
+  const q = new URLSearchParams({ empresa_id: S.empresa, desde: $('#fDesde').value, hasta: $('#fHasta').value, banco: $('#fBanco').value });
+  S.datos = await api('estado?' + q);
+  S.sel = { libro: null, banco: null };
+  pintar();
+}
+['#fDesde', '#fHasta', '#fBanco'].forEach(s => $(s).onchange = intentar(cargarEstado));
+$('#btnActualizar').onclick = intentar(cargarEstado);
+$('#fBuscar').oninput = () => pintarListas();
+$('#vista').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.vista = b.dataset.v; $$('#vista button').forEach(x => x.classList.toggle('activo', x === b)); pintarListas(); };
+
+$('#btnAuto').onclick = intentar(async () => {
+  $('#btnAuto').disabled = true;
+  try {
+    const r = await api('conciliar', { empresa_id: S.empresa, desde: $('#fDesde').value, hasta: $('#fHasta').value, banco: $('#fBanco').value });
+    const d = r.por_metodo;
+    aviso(r.total ? `Se conciliaron ${r.total} partidas (${d.referencia || 0} por referencia y monto, ${d.monto_fecha || 0} por monto y fecha). Revisa las de monto y fecha.` : 'No se encontraron nuevas coincidencias.', r.total ? 'ok' : 'info');
+    await cargarEstado();
+  } finally { $('#btnAuto').disabled = false; }
+});
+
+const estadoDe = x => x.cruce_id ? 'conc' : x.v_at ? 'verif' : 'pend';
+
+function pintar() { pintarResumen(); pintarListas(); }
+
+function pintarResumen() {
+  const { libro, banco_mov } = S.datos;
+  const suma = (a, f = () => true) => a.filter(f).reduce((s, x) => s + x.monto, 0);
+  const cuenta = (a, e) => a.filter(x => estadoDe(x) === e).length;
+  const k = (t, v, s) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
+  const totL = libro.length, totB = banco_mov.length;
+  const pct = totL + totB ? Math.round((cuenta(libro, 'conc') + cuenta(banco_mov, 'conc')) * 100 / (totL + totB)) : 0;
+  $('#resumen').innerHTML =
+    k('Avance', pct + '%', `${cuenta(libro, 'conc')} pares conciliados`) +
+    k('Registro interno', totL, `${cuenta(libro, 'pend')} pendientes · ${cuenta(libro, 'verif')} verificados`) +
+    k('Estado de cuenta', totB, `${cuenta(banco_mov, 'pend')} pendientes · ${cuenta(banco_mov, 'verif')} verificados`) +
+    k('Pendiente en registro', fmt(suma(libro, x => estadoDe(x) === 'pend')), 'no aparece en el banco') +
+    k('Pendiente en banco', fmt(suma(banco_mov, x => estadoDe(x) === 'pend')), 'no está en el registro');
+
+  // Por banco: cada moneda por separado (no se suman Bs con US$)
+  const bancos = [...new Set([...libro.map(x => x.banco_clave || '(sin banco)'), ...banco_mov.map(x => x.banco_clave)])].sort();
+  if (!bancos.length) { $('#porBanco').innerHTML = '<p class="sub">No hay datos en este período. Carga el registro interno y los estados de cuenta en “Cargar datos”.</p>'; return; }
+  $('#porBanco').innerHTML = `<h3>Por banco</h3><table><thead><tr><th>Banco</th><th>Moneda</th><th class="n">Registro</th><th class="n">Banco</th><th class="n">Diferencia</th><th class="n">Pend. registro</th><th class="n">Pend. banco</th><th class="n">Verificados</th></tr></thead><tbody>` +
+    bancos.map(b => {
+      const L = libro.filter(x => (x.banco_clave || '(sin banco)') === b), B = banco_mov.filter(x => x.banco_clave === b);
+      const dif = suma(L) - suma(B);
+      return `<tr><td>${esc(bancoNombre(b))}</td><td>${esc(bancoMoneda(b))}</td><td class="n">${monto(suma(L))}</td><td class="n">${monto(suma(B))}</td>
+        <td class="n">${Math.abs(dif) < 0.005 ? '<span class="chip ref">cuadra</span>' : monto(dif)}</td>
+        <td class="n">${cuenta(L, 'pend')} · ${fmt(suma(L, x => estadoDe(x) === 'pend'))}</td><td class="n">${cuenta(B, 'pend')} · ${fmt(suma(B, x => estadoDe(x) === 'pend'))}</td>
+        <td class="n">${cuenta(L, 'verif') + cuenta(B, 'verif')}</td></tr>`;
+    }).join('') + '</tbody></table>';
+}
+
+function filtroTexto(x) {
+  const t = $('#fBuscar').value.trim().toLowerCase();
+  if (!t) return true;
+  const num = t.replace(/\./g, '').replace(',', '.');
+  return [x.referencia, x.nombre, x.descripcion, x.banco, fechaCorta(x.fecha)].some(v => String(v || '').toLowerCase().includes(t))
+    || (num && !isNaN(num) && String(Math.abs(x.monto).toFixed(2)).includes(num));
+}
+
+const CHIP = { referencia: '<span class="chip ref">referencia</span>', monto_fecha: '<span class="chip mf">monto y fecha</span>', manual: '<span class="chip man">manual</span>' };
+const puedeOperar = () => NIVEL[S.yo.rol] >= 1;
+
+function pintarListas() {
+  const { libro, banco_mov } = S.datos;
+  const v = S.vista;
+  $('#ayudaVista').textContent = v === 'pend' ? 'Elige una partida de cada lado para cruzarlas a mano, o marca “Verificado” si no tiene con quién cruzar.'
+    : v === 'verif' ? 'Partidas revisadas a mano que no tienen contraparte. Quita la marca para devolverlas a pendientes.' : 'Pares conciliados. “Deshacer” los devuelve a pendientes.';
+  if (v === 'conc') {
+    const pares = libro.filter(x => x.cruce_id && filtroTexto(x));
+    $('#listas').innerHTML = `<div class="tarjeta"><div class="caja-tabla"><table><thead><tr><th>Fecha reg.</th><th>Ref. registro</th><th>Nombre</th><th class="n">Monto reg.</th><th>Fecha banco</th><th>Ref. banco</th><th>Descripción banco</th><th class="n">Monto banco</th><th>Cómo</th><th>Por</th><th></th></tr></thead><tbody>` +
+      (pares.map(x => `<tr><td>${fechaCorta(x.fecha)}</td><td>${esc(x.referencia)}</td><td>${esc(x.nombre)}</td><td class="n">${monto(x.monto)}</td>
+        <td>${fechaCorta(x.par_fecha)}</td><td>${esc(x.par_ref)}</td><td>${esc(x.par_desc)}</td><td class="n">${monto(x.par_monto)}</td>
+        <td>${CHIP[x.metodo] || esc(x.metodo)}</td><td class="sub">${esc(x.cruce_usuario)}</td>
+        <td>${puedeOperar() ? `<button class="mini" data-deshacer="${x.cruce_id}">Deshacer</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="sub">Sin pares conciliados en este período.</td></tr>') +
+      '</tbody></table></div></div>';
+    return;
+  }
+  const L = libro.filter(x => estadoDe(x) === v && filtroTexto(x));
+  const B = banco_mov.filter(x => estadoDe(x) === v && filtroTexto(x));
+  const casilla = (tipo, x) => puedeOperar()
+    ? `<td><input type="checkbox" data-verif="${tipo}:${x.id}" ${x.v_at ? 'checked' : ''} title="Verificado sin contraparte"></td><td><input class="nota" data-nota="${tipo}:${x.id}" value="${esc(x.v_nota)}" placeholder="nota"></td>`
+    : `<td>${x.v_at ? '✓' : ''}</td><td class="sub">${esc(x.v_nota)}</td>`;
+  const elegir = (tipo, x) => v === 'pend' && puedeOperar() ? `<td><input type="radio" name="sel-${tipo}" data-sel="${tipo}:${x.id}" ${S.sel[tipo] === x.id ? 'checked' : ''}></td>` : '<td></td>';
+  const fila = (tipo, x, cols) => `<tr class="${S.sel[tipo] === x.id ? 'sel' : ''} ${x.v_at ? 'verif' : ''}">${elegir(tipo, x)}${cols}${casilla(tipo, x)}</tr>`;
+  const total = a => fmt(a.reduce((s, x) => s + x.monto, 0));
+  $('#listas').innerHTML = `<div class="dos">
+    <div class="tarjeta"><h3>Registro interno <span class="sub">${L.length} · ${total(L)}</span></h3><div class="caja-tabla"><table>
+      <thead><tr><th></th><th>Fecha</th><th>Referencia</th><th>Nombre</th><th>Banco</th><th class="n">Monto</th><th>Verif.</th><th>Nota</th></tr></thead><tbody>
+      ${L.map(x => fila('libro', x, `<td>${fechaCorta(x.fecha)}</td><td>${esc(x.referencia)}</td><td>${esc(x.nombre)}${x.lote_id ? '' : ' <span class="chip">manual</span>'}</td><td>${esc(x.banco)}</td><td class="n">${monto(x.monto)}</td>`)).join('') || '<tr><td colspan="8" class="sub">Nada aquí.</td></tr>'}
+    </tbody></table></div></div>
+    <div class="tarjeta"><h3>Estado de cuenta <span class="sub">${B.length} · ${total(B)}</span></h3><div class="caja-tabla"><table>
+      <thead><tr><th></th><th>Fecha</th><th>Referencia</th><th>Descripción</th><th>Banco</th><th class="n">Monto</th><th>Verif.</th><th>Nota</th></tr></thead><tbody>
+      ${B.map(x => fila('banco', x, `<td>${fechaCorta(x.fecha)}</td><td>${esc(x.referencia)}</td><td>${esc(x.descripcion)}</td><td>${esc(bancoNombre(x.banco_clave))}</td><td class="n">${monto(x.monto)}</td>`)).join('') || '<tr><td colspan="8" class="sub">Nada aquí.</td></tr>'}
+    </tbody></table></div></div>
+  </div><div id="barraCruce"></div>`;
+  pintarBarra();
+}
+
+function pintarBarra() {
+  const el = $('#barraCruce'); if (!el) return;
+  const l = S.datos.libro.find(x => x.id === S.sel.libro), b = S.datos.banco_mov.find(x => x.id === S.sel.banco);
+  if (!l && !b) { el.innerHTML = ''; return; }
+  const dif = l && b ? l.monto - b.monto : null;
+  el.innerHTML = `<div class="barra-cruce">
+    <span>Registro: ${l ? `${fechaCorta(l.fecha)} · ${esc(l.referencia)} · <b>${fmt(l.monto)}</b>` : '—'}</span>
+    <span>Banco: ${b ? `${fechaCorta(b.fecha)} · ${esc(b.referencia)} · <b>${fmt(b.monto)}</b>` : '—'}</span>
+    ${dif !== null && Math.abs(dif) >= 0.005 ? `<span style="color:#ffd27a">Diferencia ${fmt(dif)}</span>` : ''}
+    <span style="flex:1"></span>
+    <button class="b" id="btnCruzar" ${l && b ? '' : 'disabled'}>Cruzar</button>
+    <button class="b" id="btnLimpiarSel" style="background:transparent;color:#fff;border:1px solid #fff">Quitar selección</button></div>`;
+  $('#btnCruzar').onclick = intentar(async () => {
+    await api('cruce', { libro_id: l.id, banco_id: b.id });
+    aviso('Partidas cruzadas.'); await cargarEstado();
+  });
+  $('#btnLimpiarSel').onclick = () => { S.sel = { libro: null, banco: null }; pintarListas(); };
+}
+
+$('#listas').addEventListener('change', intentar(async e => {
+  const t = e.target;
+  if (t.dataset.sel) {
+    const [tipo, id] = t.dataset.sel.split(':'); S.sel[tipo] = Number(id);
+    $$(`[data-sel^="${tipo}:"]`).forEach(r => r.closest('tr').classList.toggle('sel', r.checked));
+    pintarBarra();
+  }
+  if (t.dataset.verif) {
+    const [tipo, id] = t.dataset.verif.split(':');
+    const nota = $(`[data-nota="${tipo}:${id}"]`).value;
+    await api('verificar', { tipo, id: Number(id), marcado: t.checked, nota });
+    const lista = tipo === 'libro' ? S.datos.libro : S.datos.banco_mov;
+    const x = lista.find(p => p.id === Number(id));
+    x.v_at = t.checked ? Date.now() : null; x.v_nota = t.checked ? nota : null; x.v_usuario = S.yo.email;
+    if (S.sel[tipo] === x.id) S.sel[tipo] = null;
+    pintar();
+  }
+  if (t.dataset.nota) { // si ya esta verificada, guardar la nota al salir del campo
+    const [tipo, id] = t.dataset.nota.split(':');
+    if ($(`[data-verif="${tipo}:${id}"]`).checked) {
+      await api('verificar', { tipo, id: Number(id), marcado: true, nota: t.value });
+      aviso('Nota guardada.');
+    }
+  }
+}));
+$('#listas').addEventListener('click', intentar(async e => {
+  const b = e.target.closest('[data-deshacer]'); if (!b) return;
+  if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro?'; return; }
+  await api(`cruce/${b.dataset.deshacer}/deshacer`, {});
+  aviso('Conciliación deshecha.'); await cargarEstado();
+}));
+
+$('#btnExportar').onclick = () => {
+  const { libro, banco_mov, desde, hasta } = S.datos;
+  const est = x => ({ conc: 'Conciliado', verif: 'Verificado sin contraparte', pend: 'Pendiente' })[estadoDe(x)];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(libro.map(x => ({
+    Fecha: x.fecha, Referencia: x.referencia, Nombre: x.nombre, Banco: x.banco, Monto: x.monto, Estado: est(x), 'Cómo': x.metodo || '',
+    'Fecha banco': x.par_fecha || '', 'Ref. banco': x.par_ref || '', 'Monto banco': x.par_monto ?? '', 'Nota': x.v_nota || '' }))), 'Registro interno');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(banco_mov.map(x => ({
+    Fecha: x.fecha, Referencia: x.referencia, 'Descripción': x.descripcion, Banco: bancoNombre(x.banco_clave), Monto: x.monto, Estado: est(x), 'Cómo': x.metodo || '',
+    'Fecha registro': x.par_fecha || '', 'Ref. registro': x.par_ref || '', 'Nombre registro': x.par_nombre || '', 'Nota': x.v_nota || '' }))), 'Estado de cuenta');
+  const emp = (S.empresas.find(e => e.id === S.empresa) || {}).nombre || 'empresa';
+  XLSX.writeFile(wb, `Conciliacion ${emp.slice(0, 30)} ${desde} a ${hasta}.xlsx`);
+};
+
+// -------------------------------------------------------------- carga masiva
+const CAMPOS = {
+  libro: [['fecha', 'Fecha', 1], ['referencia', 'Referencia', 0], ['monto', 'Monto', 1], ['nombre', 'Nombre', 0], ['banco', 'Banco', 0]],
+  banco: [['fecha', 'Fecha', 1], ['referencia', 'Referencia', 0], ['descripcion', 'Descripción', 0], ['monto', 'Monto con signo', 0], ['credito', 'Crédito / abono', 0], ['debito', 'Débito / cargo', 0]],
+};
+const C = { libro: null, hojas: null, hoja: null, filas: [], enc: 0, mapa: {} };
+
+function actualizarAyudaCarga() {
+  const t = $('#cTipo').value;
+  $('#cAyuda').textContent = t === 'libro'
+    ? 'Columnas: fecha, referencia, monto, nombre y banco. Si el archivo no trae banco, elige el banco arriba y se aplica a todas las filas. Subir el mismo archivo dos veces no duplica filas.'
+    : 'Elige el banco del estado de cuenta. Sirve Excel o CSV descargado del banco; si trae columnas de crédito y débito, se toman como entrada (+) y salida (−). Subir el mismo archivo dos veces no duplica movimientos.';
+  $('#cBanco').options[0].textContent = t === 'libro' ? '(según la columna Banco)' : '— elige el banco —';
+  if (C.libro) armarMapa();
+}
+$('#cTipo').onchange = actualizarAyudaCarga;
+
+$('#cArchivo').onchange = intentar(async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const buf = await f.arrayBuffer();
+  C.libro = XLSX.read(buf, { type: 'array', cellDates: false, raw: false, codepage: 65001 });
+  C.archivo = f.name;
+  C.hoja = C.libro.SheetNames[0];
+  leerHoja();
+});
+function leerHoja() {
+  const h = C.libro.Sheets[C.hoja];
+  C.filas = XLSX.utils.sheet_to_json(h, { header: 1, raw: true, defval: '', blankrows: false });
+  C.enc = filaEncabezado(C.filas);
+  armarMapa(true);
+}
+function armarMapa(sugerir) {
+  const tipo = $('#cTipo').value;
+  const enc = (C.filas[C.enc] || []).map((h, i) => String(h || '').trim() || `Columna ${i + 1}`);
+  if (sugerir || !C.mapaTipo || C.mapaTipo !== tipo) { C.mapa = sugerirColumnas(enc, CAMPOS[tipo].map(c => c[0])); C.mapaTipo = tipo; }
+  if (tipo === 'banco' && C.mapa.credito !== undefined && C.mapa.debito !== undefined) delete C.mapa.monto;
+  $('#cMapa').classList.remove('oculto');
+  $('#cHojas').innerHTML = (C.libro.SheetNames.length > 1 ? `<label>Hoja <select id="cHoja">${C.libro.SheetNames.map(n => `<option ${n === C.hoja ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : '') +
+    `<label>Fila de encabezados <input type="number" id="cEnc" min="1" value="${C.enc + 1}" style="width:90px"></label><span class="sub">${esc(C.archivo)} · ${C.filas.length - C.enc - 1} filas</span>`;
+  $('#cColumnas').innerHTML = CAMPOS[tipo].map(([k, t, req]) => `<label>${t}${req ? ' *' : ''}<select data-campo="${k}"><option value="">—</option>${enc.map((h, i) => `<option value="${i}" ${C.mapa[k] === i ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>`).join('');
+  if ($('#cHoja')) $('#cHoja').onchange = e => { C.hoja = e.target.value; leerHoja(); };
+  $('#cEnc').onchange = e => { C.enc = Math.max(0, Number(e.target.value) - 1); armarMapa(true); };
+  $$('#cColumnas select').forEach(s => s.onchange = () => { s.value === '' ? delete C.mapa[s.dataset.campo] : C.mapa[s.dataset.campo] = Number(s.value); previa(); });
+  previa();
+}
+function previa() {
+  const tipo = $('#cTipo').value;
+  const datos = C.filas.slice(C.enc + 1);
+  const r = armarPartidas(datos, C.mapa, tipo, tipo === 'libro' ? ($('#cBanco').selectedIndex > 0 ? bancoNombre($('#cBanco').value) : '') : '');
+  C.listas = r.ok;
+  const sinMonto = tipo === 'banco' ? (C.mapa.monto === undefined && C.mapa.credito === undefined && C.mapa.debito === undefined) : C.mapa.monto === undefined;
+  const cols = tipo === 'libro' ? ['fecha', 'referencia', 'nombre', 'banco', 'monto'] : ['fecha', 'referencia', 'descripcion', 'monto'];
+  const total = r.ok.reduce((s, x) => s + x.monto, 0);
+  $('#cPrevia').innerHTML = (C.mapa.fecha === undefined || sinMonto ? '<div class="aviso mal">Falta indicar la columna de fecha y la de monto.</div>' : '') +
+    `<p><b>${r.ok.length}</b> filas listas · total ${fmt(total)}${r.errores.length ? ` · <span class="neg">${r.errores.length} filas no se cargarán</span>` : ''}</p>` +
+    `<div class="caja-tabla" style="max-height:300px"><table><thead><tr>${cols.map(c => `<th class="${c === 'monto' ? 'n' : ''}">${c}</th>`).join('')}</tr></thead><tbody>` +
+    r.ok.slice(0, 15).map(x => `<tr>${cols.map(c => c === 'monto' ? `<td class="n">${monto(x.monto)}</td>` : `<td>${esc(c === 'fecha' ? fechaCorta(x.fecha) : x[c])}</td>`).join('')}</tr>`).join('') +
+    '</tbody></table></div>' +
+    (r.errores.length ? `<details style="margin-top:8px"><summary class="sub">Ver filas que no se cargarán</summary><p class="sub">${r.errores.slice(0, 40).map(e => `Fila ${e.fila + C.enc + 1}: ${esc(e.motivo)}`).join('<br>')}${r.errores.length > 40 ? '<br>…' : ''}</p></details>` : '');
+  $('#btnCargar').disabled = !r.ok.length;
+  $('#btnCargar').textContent = `Cargar ${r.ok.length} filas`;
+}
+$('#cBanco').onchange = () => C.libro && previa();
+
+$('#btnCargar').onclick = intentar(async () => {
+  const tipo = $('#cTipo').value;
+  if (tipo === 'banco' && !$('#cBanco').value) throw new Error('Elige el banco del estado de cuenta');
+  $('#btnCargar').disabled = true;
+  try {
+    const r = await api('cargar', { empresa_id: S.empresa, tipo, banco: $('#cBanco').value, archivo: C.archivo, filas: C.listas });
+    aviso(`Carga lista: ${r.nuevas} filas nuevas${r.repetidas ? `, ${r.repetidas} ya estaban cargadas y se omitieron` : ''}${r.invalidas ? `, ${r.invalidas} sin fecha o monto` : ''}.`, r.nuevas ? 'ok' : 'info');
+    $('#cArchivo').value = ''; $('#cMapa').classList.add('oculto'); C.libro = null;
+  } finally { $('#btnCargar').disabled = false; }
+});
+
+$('#btnPlantilla').onclick = () => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Fecha', 'Referencia', 'Monto', 'Nombre', 'Banco'], ['01/12/2026', '00123456', '1.250,00', 'Cliente ejemplo', 'Provincial'], ['01/12/2026', 'ZL-889', '80', 'Otro cliente', 'Zelle']]), 'Registro');
+  XLSX.writeFile(wb, 'Plantilla registro interno.xlsx');
+};
+
+// -------------------------------------------------------------- registro manual
+$('#fManual').onsubmit = intentar(async e => {
+  e.preventDefault();
+  const d = datosForm(e.target);
+  d.banco = d.banco ? bancoNombre(d.banco) : '';
+  await api('libro', { empresa_id: S.empresa, ...d });
+  aviso('Partida agregada al registro.');
+  e.target.referencia.value = ''; e.target.monto.value = ''; e.target.nombre.value = '';
+});
+
+// -------------------------------------------------------------- cargas (lotes)
+async function verLotes() {
+  const lotes = await api('lotes?empresa_id=' + S.empresa);
+  $('#tLotes').innerHTML = `<table><thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Banco</th><th>Archivo</th><th class="n">Filas</th><th class="n">Repetidas omitidas</th><th>Usuario</th><th></th></tr></thead><tbody>` +
+    (lotes.map(l => `<tr><td>${l.id}</td><td>${new Date(l.at).toLocaleString('es-VE')}</td><td>${l.tipo === 'libro' ? 'Registro interno' : 'Estado de cuenta'}</td><td>${esc(bancoNombre(l.banco || ''))}</td>
+      <td>${esc(l.archivo)}</td><td class="n">${l.filas}</td><td class="n">${l.repetidas}</td><td class="sub">${esc(l.usuario)}</td>
+      <td>${puedeOperar() ? `<button class="mini" data-anular="${l.id}">Anular carga</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="sub">Sin cargas.</td></tr>') + '</tbody></table>' +
+    '<p class="sub">Anular una carga borra sus filas y deshace sus conciliaciones y verificaciones.</p>';
+}
+$('#tLotes').onclick = intentar(async e => {
+  const b = e.target.closest('[data-anular]'); if (!b) return;
+  if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro? Clic otra vez'; b.classList.add('peligro'); return; }
+  await api(`lotes/${b.dataset.anular}/anular`, {});
+  aviso('Carga anulada.'); await verLotes();
+});
+
+// -------------------------------------------------------------- usuarios y empresas
+async function verUsuarios() {
+  const us = await api('usuarios');
+  $('#tUsuarios').innerHTML = `<table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Activo</th><th></th></tr></thead><tbody>` +
+    us.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.nombre)}</td><td>${esc(u.rol)}</td><td>${u.activo ? 'Sí' : 'No'}</td><td><button class="mini" data-editar='${esc(JSON.stringify(u))}'>Editar</button></td></tr>`).join('') + '</tbody></table>';
+}
+$('#tUsuarios').onclick = e => {
+  const b = e.target.closest('[data-editar]'); if (!b) return;
+  const u = JSON.parse(b.dataset.editar), f = $('#fUsuario');
+  f.email.value = u.email; f.nombre.value = u.nombre; f.rol.value = u.rol; f.activo.value = String(u.activo); f.clave.value = '';
+  f.scrollIntoView({ behavior: 'smooth' });
+};
+$('#fUsuario').onsubmit = intentar(async e => {
+  e.preventDefault();
+  const d = datosForm(e.target);
+  await api('usuarios', { ...d, activo: d.activo === '1', clave: d.clave || undefined });
+  aviso('Usuario guardado.'); e.target.reset(); await verUsuarios();
+});
+function verEmpresas() {
+  $('#tEmpresas').innerHTML = `<table><thead><tr><th>#</th><th>Nombre</th><th>Origen</th><th></th></tr></thead><tbody>` +
+    S.empresas.map(e => `<tr><td>${e.id}</td><td><input value="${esc(e.nombre)}" data-emp="${e.id}" style="width:100%"></td><td class="sub">${e.odoo_company_id ? 'Odoo (compañía ' + e.odoo_company_id + ')' : 'Excel'}</td><td><button class="mini" data-guardar-emp="${e.id}">Guardar nombre</button></td></tr>`).join('') + '</tbody></table>';
+}
+$('#tEmpresas').onclick = intentar(async e => {
+  const b = e.target.closest('[data-guardar-emp]'); if (!b) return;
+  await api('empresas', { id: Number(b.dataset.guardarEmp), nombre: $(`[data-emp="${b.dataset.guardarEmp}"]`).value });
+  aviso('Empresa actualizada.'); await abrirApp(); verEmpresas();
+});
+$('#fEmpresa').onsubmit = intentar(async e => {
+  e.preventDefault();
+  await api('empresas', datosForm(e.target));
+  e.target.reset(); aviso('Empresa agregada.'); await abrirApp(); verEmpresas();
+});
+
+intentar(iniciar)();
+</script>
+</body>
+</html>
