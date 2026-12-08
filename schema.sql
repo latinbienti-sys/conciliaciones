@@ -84,5 +84,24 @@ CREATE TABLE IF NOT EXISTS bitacora (
   detalle TEXT
 );
 
+-- Bancos y plataformas (pestaña Bancos). "palabras": como se reconoce el banco escrito a mano o en el PDF.
+CREATE TABLE IF NOT EXISTS bancos (
+  clave TEXT PRIMARY KEY,           -- no cambia nunca: es lo que queda guardado en cada partida
+  nombre TEXT NOT NULL,
+  moneda TEXT NOT NULL DEFAULT 'Bs',
+  palabras TEXT NOT NULL DEFAULT '', -- separadas por coma
+  activo INTEGER NOT NULL DEFAULT 1,
+  orden INTEGER NOT NULL DEFAULT 100
+);
+INSERT OR IGNORE INTO bancos (clave, nombre, moneda, palabras, orden) VALUES
+  ('provincial', 'Provincial', 'Bs', 'provincial,bbva,prov', 1),
+  ('banesco', 'Banesco', 'Bs', 'banesco', 2),
+  ('mercantil', 'Mercantil', 'Bs', 'mercantil', 3),
+  ('venezuela', 'Banco de Venezuela', 'Bs', 'venezuela,bdv', 4),
+  ('bancamiga', 'Bancamiga', 'Bs', 'bancamiga,banca amiga', 5),
+  ('zelle', 'Zelle', 'US$', 'zelle', 6),
+  ('binance', 'Binance', 'US$', 'binance,usdt', 7),
+  ('paypal', 'PayPal', 'US$', 'paypal', 8);
+
 INSERT OR IGNORE INTO empresas (id, nombre, odoo_company_id) VALUES (1, 'LATINOAMERICANA DE BIENES Y SERVICIOS, C.A.', 1);
 INSERT OR IGNORE INTO empresas (id, nombre, odoo_company_id) VALUES (2, 'Empresa 2 (Excel)', NULL);

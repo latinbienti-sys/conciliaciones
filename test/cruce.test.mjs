@@ -100,3 +100,16 @@ t('PDF tipo Bancamiga: tabla, cuadre de saldos y banco', () => {
 });
 
 console.log(`ok: ${n} grupos de pruebas`);
+
+import { fijarBancos, claveDeNombre, BANCOS } from '../public/normalizar.js';
+{
+  const copia = BANCOS.map(b => ({ ...b }));
+  assert.equal(claveDeNombre('Banco Nacional de Crédito'), 'nacionaldecredito');
+  assert.equal(bancoClave('B.N.C.'), 'b n c');
+  fijarBancos([...copia, { clave: 'bnc', nombre: 'BNC', moneda: 'Bs', palabras: 'bnc, Nacional de Crédito', activo: 1 }]);
+  assert.equal(bancoClave('Nacional de credito'), 'bnc');
+  assert.equal(bancoClave('BNC'), 'bnc');
+  assert.equal(bancoClave('Banesco'), 'banesco');
+  fijarBancos(copia);
+  console.log('ok: bancos editables');
+}

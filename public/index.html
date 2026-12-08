@@ -83,7 +83,8 @@
     <button data-tab="cargar" data-rol="operador">Cargar datos</button>
     <button data-tab="manual" data-rol="operador">Registro manual</button>
     <button data-tab="lotes">Cargas</button>
-        <button data-tab="empresas" data-rol="admin">Empresas</button>
+        <button data-tab="bancos" data-rol="admin">Bancos</button>
+    <button data-tab="empresas" data-rol="admin">Empresas</button>
   </nav>
   <main>
     <div id="msg"></div>
@@ -159,6 +160,24 @@
     </div>
 
     <!-- Empresas -->
+    <div data-panel="bancos" class="oculto">
+      <div class="tarjeta">
+        <h3>Agregar banco o plataforma</h3>
+        <form id="fBancoNuevo" class="fila">
+          <label>Nombre <input name="nombre" required placeholder="Ej.: BNC, Banco Plaza, Wally"></label>
+          <label>Moneda <input name="moneda" list="monedas" value="Bs" style="width:90px"></label>
+          <label style="flex:1">Otras formas de escribirlo (separadas por coma)
+            <input name="palabras" placeholder="Ej.: bnc, nacional de credito"></label>
+          <button class="b">Agregar</button>
+        </form>
+        <datalist id="monedas"><option>Bs</option><option>US$</option><option>€</option><option>USDT</option></datalist>
+        <p class="sub">Las “otras formas” sirven para reconocer el banco cuando en el registro interno está escrito distinto
+          (“BNC”, “Nacional de Crédito”) y para detectarlo solo al subir un PDF. El nombre siempre cuenta.</p>
+      </div>
+      <div class="tarjeta"><h3>Bancos</h3><div id="tBancos"></div>
+        <p class="sub">Desactivar un banco solo lo quita de las listas para elegir; sus movimientos y conciliaciones se conservan.</p></div>
+    </div>
+
     <div data-panel="empresas" class="oculto">
       <div class="tarjeta">
         <h3>Empresas</h3>
@@ -174,7 +193,7 @@
 
 <script src="xlsx.full.min.js"></script>
 <script type="module">
-import { BANCOS, bancoClave, bancoNombre, bancoMoneda, sugerirColumnas, filaEncabezado, armarPartidas, tablaDesdePdf, revisarSaldos, lineasDesdePiezas } from './normalizar.js';
+import { BANCOS, fijarBancos, bancoClave, bancoNombre, bancoMoneda, sugerirColumnas, filaEncabezado, armarPartidas, tablaDesdePdf, revisarSaldos, lineasDesdePiezas } from './normalizar.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -218,10 +237,9 @@ async function abrirApp() {
   const guardada = Number(localStorage.getItem('conc_empresa'));
   S.empresa = (activas.find(e => e.id === guardada) || activas[0] || {}).id;
   $('#selEmpresa').innerHTML = activas.map(e => `<option value="${e.id}" ${e.id === S.empresa ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('');
-  const opcionesBanco = (todos) => (todos ? `<option value="">${todos}</option>` : '') + BANCOS.map(b => `<option value="${b.clave}">${esc(b.nombre)} (${b.moneda})</option>`).join('');
-  $('#fBanco').innerHTML = opcionesBanco('Todos');
-  $('#cBanco').innerHTML = opcionesBanco('(según la columna Banco)');
-  $('#mBanco').innerHTML = opcionesBanco('—');
+  fijarBancos(await api('bancos'));
+  pintarSelectoresBanco();
+ 
   const hoy = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
   $('#fDesde').value ||= hoy.slice(0, 8) + '01';
   $('#fHasta').value ||= hoy;
@@ -230,6 +248,16 @@ async function abrirApp() {
   await cargarEstado();
 }
 $('#selEmpresa').onchange = intentar(async e => { S.empresa = Number(e.target.value); localStorage.setItem('conc_empresa', S.empresa); await refrescarPanel(); });
+
+function pintarSelectoresBanco() {
+  const activos = BANCOS.filter(b => b.activo !== false);
+  const opciones = todos => (todos ? `<option value="">${todos}</option>` : '') + activos.map(b => `<option value="${esc(b.clave)}">${esc(b.nombre)}${b.moneda ? ' (' + esc(b.moneda) + ')' : ''}</option>`).join('');
+  for (const [sel, todos] of [['#fBanco', 'Todos'], ['#cBanco', $('#cTipo').value === 'banco' ? '— elige el banco —' : '(según la columna Banco)'], ['#mBanco', '—']]) {
+    const antes = $(sel).value;
+    $(sel).innerHTML = opciones(todos);
+    if ([...$(sel).options].some(o => o.value === antes)) $(sel).value = antes;
+  }
+}
 
 // -------------------------------------------------------------- pestañas
 let panel = 'conc';
@@ -244,6 +272,7 @@ $('#tabs').onclick = intentar(async e => {
 async function refrescarPanel() {
   if (panel === 'conc') await cargarEstado();
   if (panel === 'lotes') await verLotes();
+  if (panel === 'bancos') await verBancos();
   if (panel === 'empresas') verEmpresas();
 }
 
@@ -549,6 +578,32 @@ $('#tLotes').onclick = intentar(async e => {
   if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro? Clic otra vez'; b.classList.add('peligro'); return; }
   await api(`lotes/${b.dataset.anular}/anular`, {});
   aviso('Carga anulada.'); await verLotes();
+});
+
+// -------------------------------------------------------------- bancos
+async function verBancos() {
+  fijarBancos(await api('bancos'));
+  pintarSelectoresBanco();
+  $('#tBancos').innerHTML = `<table><thead><tr><th>Nombre</th><th>Moneda</th><th>Otras formas de escribirlo</th><th>Activo</th><th></th></tr></thead><tbody>` +
+    BANCOS.map(b => `<tr data-clave="${esc(b.clave)}">
+      <td><input data-c="nombre" value="${esc(b.nombre)}" style="width:100%"></td>
+      <td><input data-c="moneda" value="${esc(b.moneda)}" list="monedas" style="width:80px"></td>
+      <td><input data-c="palabras" value="${esc(b.palabras.join(', '))}" style="width:100%"></td>
+      <td><input type="checkbox" data-c="activo" ${b.activo !== false ? 'checked' : ''}></td>
+      <td><button class="mini" data-guardar-banco>Guardar</button></td></tr>`).join('') + '</tbody></table>';
+}
+async function guardarBanco(datos, form) {
+  const r = await api('bancos', datos);
+  aviso(`Banco guardado.${r.registro_reasignado ? ` Se reconocieron ${r.registro_reasignado} nombres de banco ya cargados en el registro interno.` : ''}`);
+  if (form) form.reset();
+  await verBancos();
+  if (S.datos) await cargarEstado();
+}
+$('#fBancoNuevo').onsubmit = intentar(async e => { e.preventDefault(); await guardarBanco(datosForm(e.target), e.target); });
+$('#tBancos').onclick = intentar(async e => {
+  const b = e.target.closest('[data-guardar-banco]'); if (!b) return;
+  const tr = b.closest('tr'), v = c => tr.querySelector(`[data-c="${c}"]`);
+  await guardarBanco({ clave: tr.dataset.clave, nombre: v('nombre').value, moneda: v('moneda').value, palabras: v('palabras').value, activo: v('activo').checked });
 });
 
 // -------------------------------------------------------------- usuarios y empresas

@@ -20,11 +20,29 @@ const sinAcentos = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 /** Clave del banco: una de BANCOS o, si no se reconoce, el texto limpio. '' si viene vacio. */
 export function bancoClave(texto) {
-  const t = sinAcentos(texto).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = limpiarTextoBanco(texto);
   if (!t) return '';
-  for (const b of BANCOS) if (b.palabras.some(p => t.split(' ').includes(p) || t.includes(p) && p.length > 4)) return b.clave;
+  for (const b of BANCOS) if (b.clave === t || b.palabras.some(p => p && (t.split(' ').includes(p) || t.includes(p) && p.length > 4))) return b.clave;
   return t;
 }
+const limpiarTextoBanco = texto => sinAcentos(texto).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Reemplaza la lista de bancos por la guardada en la base (pestaña Bancos). Se modifica la misma
+ * lista para que todo lo que la importo vea los cambios. Las palabras se guardan limpias.
+ */
+export function fijarBancos(lista) {
+  if (!Array.isArray(lista) || !lista.length) return;
+  BANCOS.splice(0, BANCOS.length, ...lista.map(b => ({
+    clave: b.clave, nombre: b.nombre, moneda: b.moneda || '', activo: b.activo !== 0 && b.activo !== false,
+    palabras: [...new Set((Array.isArray(b.palabras) ? b.palabras : String(b.palabras || '').split(','))
+      .map(limpiarTextoBanco).filter(Boolean))],
+  })));
+}
+
+/** Clave para un banco nuevo a partir del nombre: "Banco Nacional de Credito" -> "nacionaldecredito". */
+export const claveDeNombre = nombre => limpiarTextoBanco(nombre).replace(/^banco (de |del )?/, '').replace(/ /g, '').slice(0, 30);
+
 export const bancoNombre = clave => (BANCOS.find(b => b.clave === clave) || {}).nombre || clave;
 export const bancoMoneda = clave => (BANCOS.find(b => b.clave === clave) || {}).moneda || '';
 

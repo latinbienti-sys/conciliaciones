@@ -10,7 +10,7 @@
  * Variables: SESION_HORAS. Secretos: SESION_SECRETO (32+ caracteres).
  * Solo en local (.dev.vars): DEV_EMAIL permite entrar con /sso?dev=1 sin portal.
  */
-import { bancoClave, refNorm, leerFecha, leerMonto, conciliar } from '../public/normalizar.js';
+import { bancoClave, refNorm, leerFecha, leerMonto, conciliar, fijarBancos, claveDeNombre, BANCOS } from '../public/normalizar.js';
 import { PORTAL, PORTAL_PUBLICA, TABLERO_ID, rolDe } from './config.js';
 
 const COOKIE = 'lb_conc';
@@ -287,6 +287,40 @@ async function verificar(env, u, b) {
   return json({ ok: true });
 }
 
+// ------------------------------------------------------------------ bancos
+const leerBancos = async env => (await env.DB.prepare('SELECT clave, nombre, moneda, palabras, activo, orden FROM bancos ORDER BY orden, nombre').all()).results;
+
+async function guardarBanco(env, u, b) {
+  exigir(u, 'admin');
+  const nombre = String(b.nombre || '').trim().slice(0, 60);
+  if (!nombre) throw new Falla('Falta el nombre del banco');
+  const moneda = String(b.moneda || 'Bs').trim().slice(0, 8) || 'Bs';
+  const palabras = String(b.palabras || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean).slice(0, 15).join(',');
+  const activo = b.activo === false || b.activo === 0 || b.activo === '0' ? 0 : 1;
+  let clave = String(b.clave || '');
+  if (clave) {
+    const r = await env.DB.prepare('UPDATE bancos SET nombre = ?, moneda = ?, palabras = ?, activo = ? WHERE clave = ?').bind(nombre, moneda, palabras, activo, clave).run();
+    if (!r.meta.changes) throw new Falla('Ese banco no existe', 404);
+  } else {
+    clave = claveDeNombre(nombre);
+    if (!clave) throw new Falla('El nombre debe tener letras o numeros');
+    if (await env.DB.prepare('SELECT 1 FROM bancos WHERE clave = ?').bind(clave).first()) throw new Falla('Ya existe un banco con ese nombre: editalo en la lista');
+    const orden = (await env.DB.prepare('SELECT COALESCE(MAX(orden), 0) + 1 o FROM bancos').first('o'));
+    // Siempre se reconoce por su propio nombre ademas de las palabras indicadas
+    const todas = [...new Set([nombre.toLowerCase(), ...palabras.split(',')].filter(Boolean))].join(',');
+    await env.DB.prepare('INSERT INTO bancos (clave, nombre, moneda, palabras, activo, orden) VALUES (?,?,?,?,?,?)').bind(clave, nombre, moneda, todas, activo, orden).run();
+  }
+  // Registro interno ya cargado: si el texto de su columna Banco ahora se reconoce, se le asigna este banco.
+  fijarBancos(await leerBancos(env));
+  const distintos = (await env.DB.prepare("SELECT DISTINCT banco, banco_clave FROM libro WHERE banco <> ''").all()).results;
+  const cambios = distintos.map(d => ({ banco: d.banco, nueva: bancoClave(d.banco), vieja: d.banco_clave })).filter(d => d.nueva !== d.vieja);
+  for (let i = 0; i < cambios.length; i += 100) {
+    await env.DB.batch(cambios.slice(i, i + 100).map(c => env.DB.prepare('UPDATE libro SET banco_clave = ? WHERE banco = ? AND banco_clave = ?').bind(c.nueva, c.banco, c.vieja)));
+  }
+  await bitacora(env, u.email, b.clave ? 'editar_banco' : 'crear_banco', { clave, nombre, moneda, palabras, activo, registro_reasignado: cambios.length });
+  return json({ ok: true, clave, registro_reasignado: cambios.length });
+}
+
 // ------------------------------------------------------------------ router
 async function api(request, env, url) {
   const ruta = url.pathname.replace(/^\/api\//, '');
@@ -301,6 +335,10 @@ async function api(request, env, url) {
   const u = await leerSesion(env, request);
   if (ruta === 'yo') return json({ usuario: u, portal: PORTAL });
   if (!u) throw new Falla('Tu sesion termino. Entra de nuevo desde el portal.', 401);
+  fijarBancos(await leerBancos(env)); // la lista de bancos vive en la base (pestaña Bancos)
+
+  if (ruta === 'bancos' && metodo === 'GET') return json(BANCOS);
+  if (ruta === 'bancos' && metodo === 'POST') return guardarBanco(env, u, body);
 
   if (ruta === 'empresas' && metodo === 'GET') return json((await env.DB.prepare('SELECT * FROM empresas ORDER BY id').all()).results);
   if (ruta === 'empresas' && metodo === 'POST') return guardarEmpresa(env, u, body);
